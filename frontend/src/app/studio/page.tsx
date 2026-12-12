@@ -1,0 +1,734 @@
+"use client";
+
+import React, { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  Archive,
+  BookmarkPlus,
+  CheckCircle2,
+  Eye,
+  Film,
+  Image as ImageIcon,
+  Loader2,
+  Mic2,
+  PenSquare,
+  Send,
+  Sparkles,
+} from "lucide-react";
+import { useToast } from "@frontend/components/layout/ToastProvider";
+import { DwellAnalyticsPanel } from "@frontend/components/studio/DwellAnalyticsPanel";
+import { GenerationProgress } from "@frontend/components/studio/GenerationProgress";
+import { MobileFeedPreview } from "@frontend/components/studio/MobileFeedPreview";
+import { PostEditor } from "@frontend/components/studio/PostEditor";
+import { StudioControls } from "@frontend/components/studio/StudioControls";
+import {
+  VideoStudioCard,
+  type ReelRenderStatus,
+} from "@frontend/components/studio/VideoStudioCard";
+import { VisualStudioCard } from "@frontend/components/studio/VisualStudioCard";
+import { AI_MODELS } from "@shared/constants";
+import { apiFetch } from "@frontend/lib/apiClient";
+import type {
+  BrandVoiceDTO,
+  GeneratedPostDTO,
+  RefineAction,
+  StudioGenerateInput,
+} from "@shared/types";
+
+const DEFAULT_INPUT: StudioGenerateInput = {
+  mode: "idea",
+  inputRaw: "",
+  platform: "facebook",
+  language: "English",
+  tone: "Sharp & Conversational",
+  length: "medium",
+  framework: "Auto-Rotate",
+  brandVoiceId: undefined,
+  customKeywords: [],
+  generateImage: true,
+  imageStyle: "Editorial Photography",
+  aspectRatio: "9:16",
+  imageModel: AI_MODELS.imageDefault,
+  autoGenerateVideo: true,
+};
+
+function StudioWorkspaceInner() {
+  const searchParams = useSearchParams();
+  const postIdFromUrl = searchParams.get("postId");
+  const { toast } = useToast();
+
+  const [input, setInput] = useState<StudioGenerateInput>(DEFAULT_INPUT);
+  const [customKeywordsText, setCustomKeywordsText] = useState("");
+  const [voices, setVoices] = useState<BrandVoiceDTO[]>([]);
+  const [vaultCounts, setVaultCounts] = useState({ total: 0, ready: 0, posted: 0 });
+  const [activePost, setActivePost] = useState<GeneratedPostDTO | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [progressStep, setProgressStep] = useState(0);
+  const [isRefining, setIsRefining] = useState(false);
+  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [highlightedKeyword, setHighlightedKeyword] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [reelStatus, setReelStatus] = useState<ReelRenderStatus>({
+    stage: "idle",
+    progress: 0,
+    message: "",
+  });
+  const [workspaceTab, setWorkspaceTab] = useState<
+    "editor" | "visual" | "video" | "preview"
+  >("editor");
+
+  useEffect(() => {
+    Promise.all([
+      apiFetch("/api/voices").then((r) => r.json()),
+      apiFetch("/api/vault").then((r) => r.json()),
+    ])
+      .then(([vData, vaultData]) => {
+        if (Array.isArray(vData.voices)) setVoices(vData.voices);
+        if (Array.isArray(vaultData.posts)) {
+          const all = vaultData.posts as GeneratedPostDTO[];
+          setVaultCounts({
+            total: all.length,
+            ready: all.filter((p) => p.status === "ready").length,
+            posted: all.filter((p) => p.status === "posted").length,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!postIdFromUrl) return;
+    apiFetch(`/api/vault/${postIdFromUrl}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.post) {
+          setActivePost(data.post);
+          setInput((prev) => ({
+            ...prev,
+            inputRaw: data.post.inputRaw || prev.inputRaw,
+            platform: data.post.platform || prev.platform,
+            language: data.post.language || prev.language,
+            tone: data.post.tone || prev.tone,
+            imageStyle: data.post.imageStyle || prev.imageStyle,
+            aspectRatio: data.post.aspectRatio || prev.aspectRatio,
+          }));
+        }
+      })
+      .catch(() => {});
+  }, [postIdFromUrl]);
+
+  const handleGenerate = async () => {
+    if (!input.inputRaw.trim()) return;
+    setIsGenerating(true);
+    setProgressStep(0);
+    setHighlightedKeyword(null);
+    const jobId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `job-${Date.now()}`;
+
+    setReelStatus({
+      stage: "scenes",
+      progress: 10,
+      message: "Stage 1/5: Checking last 15 posts in MongoDB for uniqueness...",
+    });
+
+    const pollTimer = setInterval(async () => {
+      try {
+        const pRes = await apiFetch(
+          `/api/studio/generate?jobId=${encodeURIComponent(jobId)}`,
+          { cache: "no-store" }
+        );
+        const pData = await pRes.json();
+        const prog = pData?.progress;
+        if (prog) {
+          setProgressStep(prog.step ?? 0);
+          setReelStatus({
+            stage: prog.done
+              ? "done"
+              : prog.step >= 4
+                ? "rendering"
+                : prog.step >= 3
+                  ? "audio"
+                  : "scenes",
+            progress: prog.progressPct ?? 12,
+            message: prog.message || "Running AI & FFmpeg pipeline...",
+          });
+        }
+      } catch {
+        // ignore transient poll glitch
+      }
+    }, 650);
+
+    try {
+      const customKeywords = customKeywordsText
+        .split(",")
+        .map((k) => k.trim())
+        .filter(Boolean);
+
+      const res = await apiFetch("/api/studio/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...input, customKeywords, jobId }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to generate post");
+      }
+
+      setProgressStep(5);
+      setActivePost(data.post);
+      if (data.savedToDatabase) {
+        setVaultCounts((c) => ({ ...c, total: c.total + 1, ready: c.ready + 1 }));
+      }
+      if (data.post?.videoUrl) {
+        setReelStatus({
+          stage: "done",
+          progress: 100,
+          message: `Complete! 5 Cloudflare scenes + synced ${data.post.language} audio + 9:16 FFmpeg MP4 ready.`,
+        });
+        setWorkspaceTab("video");
+      } else {
+        setReelStatus({
+          stage: "done",
+          progress: 100,
+          message: "Complete! Post copy & visuals ready.",
+        });
+      }
+
+      if (data.imageWarning || data.videoWarning) {
+        toast({
+          title: "Post crafted (with warning)",
+          description: data.videoWarning || data.imageWarning,
+          kind: "info",
+        });
+      } else {
+        toast({
+          title: data.post?.videoUrl
+            ? "Post, 5 Scenes & FFmpeg 9:16 MP4 Ready!"
+            : "Post & visual ready",
+          description: data.savedToDatabase
+            ? `Saved to Vault via ${data.writerModelUsed}`
+            : `Generated via ${data.writerModelUsed}`,
+          kind: "success",
+        });
+      }
+    } catch (err) {
+      setReelStatus({
+        stage: "error",
+        progress: 0,
+        message: err instanceof Error ? err.message : "Failed",
+      });
+      toast({
+        title: "Generation failed",
+        description: err instanceof Error ? err.message : "Unknown error",
+        kind: "error",
+      });
+    } finally {
+      clearInterval(pollTimer);
+      setIsGenerating(false);
+    }
+  };
+
+  const handleRefine = async (action: RefineAction) => {
+    if (!activePost) return;
+    setIsRefining(true);
+    try {
+      const res = await apiFetch("/api/studio/refine", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          postId: activePost._id,
+          action,
+          platform: activePost.platform,
+          language: activePost.language,
+          hookLine: activePost.hookLine,
+          postBody: activePost.postBody,
+          engagementCta: activePost.engagementCta,
+          alternateHooks: activePost.alternateHooks,
+          whyItWorks: activePost.analytics?.whyItWorks,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Refinement failed");
+
+      setActivePost((prev) =>
+        prev
+          ? {
+              ...prev,
+              hookLine: data.hookLine,
+              postBody: data.postBody,
+              engagementCta: data.engagementCta,
+              alternateHooks: data.alternateHooks,
+              analytics: data.analytics,
+            }
+          : null
+      );
+      toast({ title: "Post refined", kind: "success" });
+    } catch (err) {
+      toast({
+        title: "Refinement error",
+        description: err instanceof Error ? err.message : "Failed",
+        kind: "error",
+      });
+    } finally {
+      setIsRefining(false);
+    }
+  };
+
+  const handleUpdateFields = (
+    patch: Partial<
+      Pick<GeneratedPostDTO, "hookLine" | "postBody" | "engagementCta" | "hashtags">
+    >
+  ) => {
+    if (!activePost) return;
+    setActivePost({ ...activePost, ...patch });
+  };
+
+  const handleRegenerateImage = async (opts: {
+    imagePrompt: string;
+    imageStyle: StudioGenerateInput["imageStyle"];
+    aspectRatio: StudioGenerateInput["aspectRatio"];
+    imageModel: StudioGenerateInput["imageModel"];
+    tweakInstruction?: string;
+  }) => {
+    if (!activePost) return;
+    setIsGeneratingImage(true);
+    try {
+      const res = await apiFetch("/api/studio/image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          postId: activePost._id,
+          ...opts,
+          hookContext: activePost.hookLine,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Image generation failed");
+
+      setActivePost((prev) =>
+        prev
+          ? {
+              ...prev,
+              imageUrl: data.imageUrl,
+              imagePrompt: opts.imagePrompt,
+              imageStyle: opts.imageStyle,
+              aspectRatio: opts.aspectRatio,
+              imageModelUsed: data.modelUsed,
+            }
+          : null
+      );
+      toast({
+        title: "Visual updated",
+        description: `Rendered with ${data.modelUsed}`,
+        kind: "success",
+      });
+    } catch (err) {
+      toast({
+        title: "Visual error",
+        description: err instanceof Error ? err.message : "Failed",
+        kind: "error",
+      });
+    } finally {
+      setIsGeneratingImage(false);
+    }
+  };
+
+  const handleSaveEdits = async (): Promise<GeneratedPostDTO | null> => {
+    if (!activePost) return null;
+    try {
+      const isTemp = activePost._id.startsWith("temp-");
+      const res = await apiFetch(
+        isTemp ? "/api/vault" : `/api/vault/${activePost._id}`,
+        {
+          method: isTemp ? "POST" : "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...activePost,
+            _id: undefined,
+            status: activePost.status === "posted" ? "posted" : "ready",
+          }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Save failed");
+      setActivePost(data.post);
+      toast({ title: "Saved to Content Vault", kind: "success" });
+      return data.post as GeneratedPostDTO;
+    } catch (err) {
+      toast({
+        title: "Could not save",
+        description: err instanceof Error ? err.message : "Failed",
+        kind: "error",
+      });
+      return null;
+    }
+  };
+
+  const handlePublishToFacebook = async () => {
+    if (!activePost) return;
+    setIsPublishing(true);
+    try {
+      const saved = await handleSaveEdits();
+      const targetId = saved?._id || activePost._id;
+      if (targetId.startsWith("temp-")) {
+        throw new Error("Save the post to MongoDB first before publishing.");
+      }
+
+      const res = await apiFetch(`/api/vault/${targetId}/publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Facebook publish failed");
+
+      setActivePost(data.post);
+      setVaultCounts((c) => ({ ...c, posted: c.posted + 1 }));
+      toast({
+        title: "Published to Facebook Page",
+        description: `Post ID: ${data.publishResult?.platformPostId}`,
+        kind: "success",
+      });
+    } catch (err) {
+      toast({
+        title: "Facebook publish failed",
+        description: err instanceof Error ? err.message : "Error",
+        kind: "error",
+      });
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
+  const handleVideoPlanChange = (patch: Partial<GeneratedPostDTO>) => {
+    setActivePost((prev) => (prev ? { ...prev, ...patch } : null));
+  };
+
+  const handlePublishVideoToFacebook = async (videoUrl: string) => {
+    if (!activePost) return;
+    setIsPublishing(true);
+    try {
+      const saved = await handleSaveEdits();
+      const targetId = saved?._id || activePost._id;
+      if (targetId.startsWith("temp-")) {
+        throw new Error(
+          "Save the post to MongoDB first before publishing the video."
+        );
+      }
+
+      const res = await apiFetch(`/api/vault/${targetId}/publish-video`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ videoUrl }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Facebook video publish failed");
+
+      setActivePost(data.post);
+      setVaultCounts((c) => ({ ...c, posted: c.posted + 1 }));
+      toast({
+        title: "FFmpeg MP4 Reel Published to Facebook Page",
+        description: `Video ID: ${data.publishResult?.platformPostId}`,
+        kind: "success",
+      });
+    } catch (err) {
+      toast({
+        title: "Facebook video publish failed",
+        description: err instanceof Error ? err.message : "Error",
+        kind: "error",
+      });
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
+  const handleCopyFullPost = async () => {
+    if (!activePost) return;
+    const text = [
+      activePost.hookLine,
+      activePost.postBody,
+      activePost.engagementCta,
+      (activePost.hashtags || []).join(" "),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    await navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+    toast({ title: "Copied full post to clipboard", kind: "success" });
+  };
+
+  const selectedVoice = voices.find(
+    (v) => v._id === (activePost?.brandVoiceId || input.brandVoiceId)
+  );
+
+  return (
+    <div className="space-y-5">
+      {/* Page Header + Dynamic Actions */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="font-display text-xl font-bold tracking-tight sm:text-2xl">
+            Content Studio
+          </h1>
+          <p className="text-xs text-[var(--text-secondary)] sm:text-sm">
+            Human-written, high-dwell social posts with anti-repetition memory &amp; bespoke visuals.
+          </p>
+        </div>
+
+        {activePost ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleSaveEdits}
+              className="flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] shadow-sm transition hover:border-indigo-500/40"
+            >
+              <BookmarkPlus className="h-4 w-4 text-indigo-400" />
+              Save Edits
+            </button>
+
+            <button
+              type="button"
+              disabled={isPublishing}
+              onClick={handlePublishToFacebook}
+              className="flex min-h-[44px] items-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white shadow-sm shadow-indigo-500/20 transition hover:bg-indigo-500 disabled:opacity-50"
+            >
+              {isPublishing ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+              {activePost.status === "posted" ? "Post Again to FB" : "Publish to FB"}
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Dynamic Studio Overview Strip */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <Link
+          href="/vault"
+          className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-3.5 transition hover:border-indigo-500/35"
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] text-[var(--text-muted)]">Saved in Vault</p>
+            <p className="mt-0.5 font-display text-lg font-bold">{vaultCounts.total}</p>
+          </div>
+          <Archive className="h-4 w-4 shrink-0 text-indigo-400" />
+        </Link>
+
+        <Link
+          href="/vault"
+          className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-3.5 transition hover:border-indigo-500/35"
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] text-[var(--text-muted)]">Ready to Post</p>
+            <p className="mt-0.5 font-display text-lg font-bold">{vaultCounts.ready}</p>
+          </div>
+          <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
+        </Link>
+
+        <Link
+          href="/vault"
+          className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-3.5 transition hover:border-indigo-500/35"
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] text-[var(--text-muted)]">Published FB</p>
+            <p className="mt-0.5 font-display text-lg font-bold">{vaultCounts.posted}</p>
+          </div>
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+        </Link>
+
+        <Link
+          href="/voices"
+          className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-3.5 transition hover:border-indigo-500/35"
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] text-[var(--text-muted)]">Brand Voices</p>
+            <p className="mt-0.5 font-display text-lg font-bold">{voices.length}</p>
+          </div>
+          <Mic2 className="h-4 w-4 shrink-0 text-violet-400" />
+        </Link>
+      </div>
+
+      {/* Top-of-Dashboard Unified Progress Bar (Prompts -> 5× CF Images -> Audio -> FFmpeg MP4) */}
+      {isGenerating ||
+      (reelStatus.stage !== "idle" && reelStatus.stage !== "error") ? (
+        <GenerationProgress
+          activeStep={
+            reelStatus.stage === "done"
+              ? 5
+              : Math.max(
+                  progressStep,
+                  reelStatus.stage === "rendering"
+                    ? 4
+                    : reelStatus.stage === "audio"
+                      ? 3
+                      : reelStatus.stage === "scenes"
+                        ? 2
+                        : 0
+                )
+          }
+          progressPct={reelStatus.progress}
+          statusLabel={
+            reelStatus.message ||
+            "Running PulseCraft AI & FFmpeg 9:16 MP4 Pipeline..."
+          }
+          includeImage={input.generateImage}
+          includeVideo={Boolean(input.autoGenerateVideo && input.generateImage)}
+        />
+      ) : null}
+
+      {/* 2-Column Desktop Studio Layout */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="min-w-0 space-y-4 lg:col-span-5">
+          <StudioControls
+            value={input}
+            customKeywordsText={customKeywordsText}
+            onCustomKeywordsTextChange={setCustomKeywordsText}
+            voices={voices}
+            isGenerating={isGenerating}
+            onChange={(patch) => setInput((prev) => ({ ...prev, ...patch }))}
+            onSubmit={handleGenerate}
+          />
+        </div>
+
+        <div className="min-w-0 space-y-4 lg:col-span-7">
+          {!activePost && !isGenerating ? (
+            <div className="flex min-h-[380px] flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 p-6 text-center sm:p-8">
+              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/12 text-indigo-400">
+                <Sparkles className="h-6 w-6" />
+              </div>
+              <h2 className="font-display text-base font-semibold">
+                Ready to craft something unmistakable
+              </h2>
+              <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
+                Pick a quick-start idea or paste any post on the left. PulseCraft checks your last 15 posts in MongoDB Atlas, weaves invisible SEO keywords, and renders a custom feed image.
+              </p>
+            </div>
+          ) : isGenerating && !activePost ? (
+            <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+              <div className="h-5 w-1/3 animate-pulse rounded-lg bg-[var(--bg-subtle)]" />
+              <div className="h-24 w-full animate-pulse rounded-xl bg-[var(--bg-subtle)]" />
+              <div className="h-44 w-full animate-pulse rounded-xl bg-[var(--bg-subtle)]" />
+            </div>
+          ) : activePost ? (
+            <>
+              <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 sm:grid-cols-4">
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceTab("editor")}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition ${
+                    workspaceTab === "editor"
+                      ? "bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30 dark:text-indigo-300"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <PenSquare className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Edit &amp; Hooks</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceTab("visual")}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition ${
+                    workspaceTab === "visual"
+                      ? "bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30 dark:text-indigo-300"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <ImageIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Visual Studio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceTab("video")}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition ${
+                    workspaceTab === "video"
+                      ? "bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30 dark:text-indigo-300"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Film className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Video Reel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceTab("preview")}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition ${
+                    workspaceTab === "preview"
+                      ? "bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30 dark:text-indigo-300"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Eye className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">Preview &amp; Score</span>
+                </button>
+              </div>
+
+              {workspaceTab === "editor" ? (
+                <PostEditor
+                  post={activePost}
+                  isRefining={isRefining}
+                  onUpdateFields={handleUpdateFields}
+                  onRefine={handleRefine}
+                  onCopyFullPost={handleCopyFullPost}
+                  copied={copied}
+                />
+              ) : null}
+
+              {workspaceTab === "visual" ? (
+                <VisualStudioCard
+                  post={activePost}
+                  isGeneratingImage={isGeneratingImage}
+                  onRegenerateImage={handleRegenerateImage}
+                />
+              ) : null}
+
+              <div className={workspaceTab === "video" ? "" : "hidden"}>
+                <VideoStudioCard
+                  post={activePost}
+                  onVideoPlanChange={handleVideoPlanChange}
+                  onRenderStatusChange={setReelStatus}
+                  onPublishVideoToFacebook={handlePublishVideoToFacebook}
+                  onNotify={toast}
+                />
+              </div>
+
+              {workspaceTab === "preview" ? (
+                <div className="space-y-4">
+                  <MobileFeedPreview
+                    post={activePost}
+                    pageHandle={selectedVoice?.pageHandle || selectedVoice?.name}
+                    highlightedKeyword={highlightedKeyword}
+                  />
+
+                  <DwellAnalyticsPanel
+                    post={activePost}
+                    activeKeyword={highlightedKeyword}
+                    onSelectKeyword={setHighlightedKeyword}
+                  />
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function StudioPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="h-64 animate-pulse rounded-2xl bg-[var(--bg-surface)]" />
+      }
+    >
+      <StudioWorkspaceInner />
+    </Suspense>
+  );
+}

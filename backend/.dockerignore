@@ -1,0 +1,17 @@
+node_modules
+dist
+build
+coverage
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+.git
+.gitignore
+.vscode
+.idea
+Thumbs.db
+.DS_Store
+public/generated/*
+!public/generated/.gitkeep

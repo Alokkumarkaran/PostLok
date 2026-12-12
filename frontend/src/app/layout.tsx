@@ -1,0 +1,45 @@
+import type { Metadata } from "next";
+import { Inter, Plus_Jakarta_Sans } from "next/font/google";
+import { AuthProvider } from "@frontend/components/auth/AuthProvider";
+import { AppShell } from "@frontend/components/layout/AppShell";
+import { ThemeProvider } from "@frontend/components/layout/ThemeProvider";
+import { ToastProvider } from "@frontend/components/layout/ToastProvider";
+import "./globals.css";
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-jakarta",
+  display: "swap",
+});
+
+export const metadata: Metadata = {
+  title: "PulseCraft AI — Social Media Studio & Autonomous Content Agent",
+  description:
+    "Mobile-first AI Social Media Studio and Autonomous Content Intelligence Platform powered by Gemini and MongoDB Atlas.",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html lang="en" className="dark" suppressHydrationWarning>
+      <body className={`${inter.variable} ${jakarta.variable} antialiased`}>
+        <ThemeProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <AppShell>{children}</AppShell>
+            </AuthProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      </body>
+    </html>
+  );
+}

@@ -1,0 +1,509 @@
+import { Router } from "express";
+import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
+import { AgentRunLog } from "../models/AgentRunLog";
+import { AnalyzedSourcePost } from "../models/AnalyzedSourcePost";
+import { AutomationConfig } from "../models/AutomationConfig";
+import { TrackedSource } from "../models/TrackedSource";
+import {
+  mapWatchlistToTargetPlatform,
+  rewriteAndQueueAnalyzedPost,
+  runAgentPipeline,
+} from "../services/agentOrchestrator";
+import {
+  checkAndRunDueAutomation,
+  ensureSchedulerRunning,
+  getOrCreateAutomationConfig,
+  recordManualRunTimestamp,
+  updateAutomationConfig,
+} from "../services/automationScheduler";
+import type { ContentLanguage, WatchlistPlatform } from "../shared/constants";
+import { asyncHandler, sendApiError } from "../utils/apiHelpers";
+
+export const agentRouter = Router();
+
+function extractHandle(profileUrl: string, fallbackName: string): string {
+  try {
+    const u = new URL(profileUrl);
+    const segments = u.pathname.split("/").filter(Boolean);
+    const last = segments[segments.length - 1];
+    if (last) return last.replace(/^@/, "");
+  } catch {
+    // ignore parse error
+  }
+  return fallbackName.toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+function detectPlatformFromUrl(url: string): WatchlistPlatform {
+  const lower = url.toLowerCase();
+  if (lower.includes("youtube.com") || lower.includes("youtu.be")) return "youtube";
+  if (lower.includes("bsky.app")) return "bluesky";
+  if (lower.includes("reddit.com")) return "reddit";
+  if (lower.includes("instagram.com")) return "instagram";
+  if (lower.includes("twitter.com") || lower.includes("x.com")) return "x";
+  if (lower.includes("linkedin.com")) return "linkedin";
+  if (
+    lower.includes("substack.com") ||
+    lower.includes("/feed") ||
+    lower.endsWith(".xml") ||
+    lower.includes("rss")
+  ) {
+    return "rss";
+  }
+  return "facebook";
+}
+
+function deriveSourceName(url: string): string {
+  try {
+    const u = new URL(url);
+    const parts = u.pathname.split("/").filter(Boolean);
+    const candidate =
+      parts.find((p) => p.startsWith("@")) ||
+      parts[parts.length - 1] ||
+      u.hostname.replace(/^www\./, "");
+    return candidate.replace(/^@/, "").replace(/[-_]/g, " ");
+  } catch {
+    return url.slice(0, 32);
+  }
+}
+
+agentRouter.get(
+  "/config",
+  asyncHandler(async (_req, res) => {
+    if (!isMongoConfigured()) {
+      return res.json({
+        dbConfigured: false,
+        config: {
+          isEnabled: false,
+          intervalMinutes: 0,
+          targetLanguage: "Hindi",
+          targetTone: "Sharp & Conversational",
+          highInteractionMode: true,
+          forceAutoPublish: true,
+          autoGenerateReels: true,
+          maxPostsPerRun: 2,
+          isRunning: false,
+          liveStage: "idle",
+          liveProgress: 0,
+          liveMessage: "",
+          lastRunAt: null,
+          nextRunAt: null,
+          lastRunSummary: "",
+        },
+      });
+    }
+
+    ensureSchedulerRunning();
+    const dueResult = await checkAndRunDueAutomation().catch(() => ({
+      ran: false,
+    }));
+    const config = await getOrCreateAutomationConfig();
+
+    return res.json({
+      dbConfigured: true,
+      config,
+      triggeredDueRun: dueResult.ran,
+    });
+  })
+);
+
+agentRouter.patch(
+  "/config",
+  asyncHandler(async (req, res) => {
+    const body = (req.body || {}) as {
+      action?: "pause" | "resume" | "stop";
+      isEnabled?: boolean;
+      intervalMinutes?: number;
+      targetLanguage?: ContentLanguage;
+      targetTone?: string;
+      highInteractionMode?: boolean;
+      forceAutoPublish?: boolean;
+      autoGenerateReels?: boolean;
+      maxPostsPerRun?: number;
+    };
+
+    const config = await updateAutomationConfig(body);
+    return res.json({ config, saved: true });
+  })
+);
+
+agentRouter.get(
+  "/logs",
+  asyncHandler(async (_req, res) => {
+    if (!isMongoConfigured()) {
+      return res.json({ logs: [], dbConfigured: false });
+    }
+    await connectToDatabase();
+    const logs = await AgentRunLog.find({})
+      .sort({ startedAt: -1 })
+      .limit(25)
+      .lean();
+    return res.json({ logs, dbConfigured: true });
+  })
+);
+
+agentRouter.get(
+  "/posts",
+  asyncHandler(async (req, res) => {
+    if (!isMongoConfigured()) {
+      return res.json({ posts: [], dbConfigured: false });
+    }
+
+    await connectToDatabase();
+    const status = typeof req.query.status === "string" ? req.query.status : "";
+    const sourceId =
+      typeof req.query.sourceId === "string" ? req.query.sourceId : "";
+
+    const query: Record<string, unknown> = {};
+    if (status && status !== "all") query.pipelineStatus = status;
+    if (sourceId && sourceId !== "all") query.sourceId = sourceId;
+
+    const posts = await AnalyzedSourcePost.find(query)
+      .sort({ createdAt: -1 })
+      .limit(80)
+      .populate("sourceId", "name platform handle")
+      .lean();
+
+    return res.json({ posts, dbConfigured: true });
+  })
+);
+
+agentRouter.delete(
+  "/posts",
+  asyncHandler(async (req, res) => {
+    await connectToDatabase();
+    const id = typeof req.query.id === "string" ? req.query.id : "";
+    const demoOnly = req.query.demoOnly === "true";
+
+    if (demoOnly) {
+      const result = await AnalyzedSourcePost.deleteMany({
+        externalPostId: { $regex: /^demo-/ },
+      });
+      return res.json({ deletedCount: result.deletedCount });
+    }
+
+    if (id) {
+      await AnalyzedSourcePost.findByIdAndDelete(id);
+      return res.json({ deleted: true });
+    }
+
+    return res.status(400).json({ error: "Specify id or demoOnly=true" });
+  })
+);
+
+agentRouter.post(
+  "/posts/:id/rewrite",
+  asyncHandler(async (req, res) => {
+    const id = req.params.id;
+    await connectToDatabase();
+
+    const doc = await AnalyzedSourcePost.findById(id).lean();
+    if (!doc) {
+      return res.status(404).json({ error: "Analyzed post not found." });
+    }
+
+    const config = await getOrCreateAutomationConfig();
+    const targetPlatform = mapWatchlistToTargetPlatform(doc.platform, true);
+
+    const analysis = doc.agentAnalysis
+      ? {
+          isNoiseOrAd: Boolean(doc.agentAnalysis.isNoiseOrAd),
+          worthinessScore: doc.agentAnalysis.worthinessScore ?? 75,
+          coreTopic: doc.agentAnalysis.coreTopic || "Topic",
+          hookPatternUsed: doc.agentAnalysis.hookPatternUsed || "Hook",
+          emotionalTrigger: doc.agentAnalysis.emotionalTrigger || "Curiosity",
+          whyItPerformed: doc.agentAnalysis.whyItPerformed || "",
+          extractedKeywords: doc.agentAnalysis.extractedKeywords || [],
+          recommendedAngle: doc.agentAnalysis.recommendedAngle || "",
+        }
+      : {
+          isNoiseOrAd: false,
+          worthinessScore: 75,
+          coreTopic: "Trending Insight",
+          hookPatternUsed: "Storytelling",
+          emotionalTrigger: "Curiosity",
+          whyItPerformed: "",
+          extractedKeywords: [],
+          recommendedAngle: "Fresh contrarian human perspective",
+        };
+
+    const result = await rewriteAndQueueAnalyzedPost({
+      analyzedDocId: String(doc._id),
+      originalText: doc.originalText,
+      analysis,
+      targetPlatform,
+      targetLanguage: config.targetLanguage,
+      targetTone: config.targetTone,
+      autoPublish: false,
+      autoGenerateReels: config.autoGenerateReels ?? true,
+      highInteractionPolish: config.highInteractionMode ?? true,
+      addLog: () => {},
+    });
+
+    return res.json(result);
+  })
+);
+
+agentRouter.post("/run", async (req, res) => {
+  let acquiredManualLock = false;
+  try {
+    const body = (req.body || {}) as {
+      sourceId?: string;
+      highInteractionMode?: boolean;
+      maxPostsPerRun?: number;
+      forceAutoPublish?: boolean;
+      autoGenerateReels?: boolean;
+      targetLanguage?: ContentLanguage;
+      targetTone?: string;
+      pastedPost?: {
+        sourceName?: string;
+        platform: WatchlistPlatform;
+        text: string;
+        originalUrl?: string;
+      };
+    };
+
+    if (body.pastedPost && !body.pastedPost.text?.trim()) {
+      return res
+        .status(400)
+        .json({ error: "Please paste post text to run the agent test." });
+    }
+
+    if (!body.pastedPost && isMongoConfigured()) {
+      await connectToDatabase();
+      const locked = await AutomationConfig.findOneAndUpdate(
+        { key: "default", isRunning: false },
+        { $set: { isRunning: true, stopRequested: false } },
+        { new: true }
+      ).lean();
+
+      if (!locked) {
+        const existing = await AutomationConfig.findOne({ key: "default" }).lean();
+        if (existing?.isRunning) {
+          return res.status(409).json({
+            error:
+              "An automation run is already in progress. Waiting for current post cycle to finish.",
+          });
+        }
+      } else {
+        acquiredManualLock = true;
+      }
+    }
+
+    const log = await runAgentPipeline({
+      triggerType: "manual",
+      sourceId: body.sourceId,
+      highInteractionMode: body.highInteractionMode ?? true,
+      maxPostsPerRun: body.maxPostsPerRun,
+      forceAutoPublish: body.forceAutoPublish,
+      autoGenerateReels: body.autoGenerateReels ?? true,
+      targetLanguage: body.targetLanguage,
+      targetTone: body.targetTone,
+      pastedPost: body.pastedPost,
+    });
+
+    if (!body.pastedPost) {
+      await recordManualRunTimestamp(
+        `Manual: ${log?.status ?? "completed"} · New: ${
+          log?.newPostsFound ?? 0
+        } · Rewritten: ${log?.postsGenerated ?? 0} · FB Posted: ${
+          log?.postsAutoPublished ?? 0
+        }`
+      ).catch(() => {});
+    }
+
+    return res.json({ runLog: log });
+  } catch (err) {
+    if (acquiredManualLock) {
+      await AutomationConfig.findOneAndUpdate(
+        { key: "default" },
+        { $set: { isRunning: false } }
+      ).catch(() => {});
+    }
+    return sendApiError(res, err, "Agent run failed");
+  }
+});
+
+agentRouter.get(
+  "/sources",
+  asyncHandler(async (_req, res) => {
+    if (!isMongoConfigured()) {
+      return res.json({ sources: [], dbConfigured: false });
+    }
+    await connectToDatabase();
+    const sources = await TrackedSource.find({})
+      .sort({ createdAt: -1 })
+      .lean();
+    return res.json({ sources, dbConfigured: true });
+  })
+);
+
+agentRouter.post(
+  "/sources",
+  asyncHandler(async (req, res) => {
+    await connectToDatabase();
+    const body = (req.body || {}) as {
+      bulkUrls?: string[];
+      name?: string;
+      platform?: WatchlistPlatform;
+      profileUrl?: string;
+      handle?: string;
+      category?: string;
+      isActive?: boolean;
+      autoRewrite?: boolean;
+      autoPublish?: boolean;
+      minWorthinessScore?: number;
+      checkIntervalHours?: number;
+    };
+
+    if (Array.isArray(body.bulkUrls) && body.bulkUrls.length > 0) {
+      const cleanedUrls = Array.from(
+        new Set(body.bulkUrls.map((u) => u.trim()).filter(Boolean))
+      );
+      const createdSources = [];
+
+      for (const rawUrl of cleanedUrls) {
+        const normalizedUrl = rawUrl.startsWith("http")
+          ? rawUrl
+          : `https://${rawUrl}`;
+        const platform = detectPlatformFromUrl(normalizedUrl);
+        const name = deriveSourceName(normalizedUrl);
+        const handle = extractHandle(normalizedUrl, name);
+
+        const existing = await TrackedSource.findOne({
+          profileUrl: normalizedUrl,
+        }).lean();
+        if (existing) {
+          createdSources.push(existing);
+          continue;
+        }
+
+        const doc = await TrackedSource.create({
+          name,
+          platform,
+          profileUrl: normalizedUrl,
+          handle,
+          category: body.category?.trim() || "General",
+          isActive: body.isActive ?? true,
+          autoRewrite: body.autoRewrite ?? true,
+          autoPublish: body.autoPublish ?? true,
+          minWorthinessScore: Math.max(
+            0,
+            Math.min(100, Number(body.minWorthinessScore ?? 65))
+          ),
+          checkIntervalHours: Math.max(
+            1,
+            Math.min(168, Number(body.checkIntervalHours ?? 6))
+          ),
+        });
+        createdSources.push(doc.toObject());
+      }
+
+      return res.status(201).json({ sources: createdSources });
+    }
+
+    if (!body.name?.trim() || !body.profileUrl?.trim()) {
+      return res
+        .status(400)
+        .json({ error: "Name and profileUrl are required." });
+    }
+
+    const platform = body.platform || detectPlatformFromUrl(body.profileUrl.trim());
+    const handle =
+      body.handle?.trim().replace(/^@/, "") ||
+      extractHandle(body.profileUrl.trim(), body.name);
+
+    const created = await TrackedSource.create({
+      name: body.name.trim(),
+      platform,
+      profileUrl: body.profileUrl.trim(),
+      handle,
+      category: body.category?.trim() || "General",
+      isActive: body.isActive ?? true,
+      autoRewrite: body.autoRewrite ?? true,
+      autoPublish: body.autoPublish ?? false,
+      minWorthinessScore: Math.max(
+        0,
+        Math.min(100, Number(body.minWorthinessScore ?? 70))
+      ),
+      checkIntervalHours: Math.max(
+        1,
+        Math.min(168, Number(body.checkIntervalHours ?? 6))
+      ),
+    });
+
+    return res.status(201).json({ source: created.toObject() });
+  })
+);
+
+agentRouter.patch(
+  "/sources/:id",
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    await connectToDatabase();
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const allowedPatch: Record<string, unknown> = {};
+
+    if (typeof body.isActive === "boolean") allowedPatch.isActive = body.isActive;
+    if (typeof body.autoRewrite === "boolean") {
+      allowedPatch.autoRewrite = body.autoRewrite;
+    }
+    if (typeof body.autoPublish === "boolean") {
+      allowedPatch.autoPublish = body.autoPublish;
+    }
+    if (typeof body.minWorthinessScore === "number") {
+      allowedPatch.minWorthinessScore = Math.max(
+        0,
+        Math.min(100, body.minWorthinessScore)
+      );
+    }
+    if (typeof body.checkIntervalHours === "number") {
+      allowedPatch.checkIntervalHours = Math.max(
+        1,
+        Math.min(168, body.checkIntervalHours)
+      );
+    }
+    if (typeof body.name === "string" && body.name.trim()) {
+      allowedPatch.name = body.name.trim();
+    }
+    if (typeof body.category === "string" && body.category.trim()) {
+      allowedPatch.category = body.category.trim();
+    }
+    if (typeof body.profileUrl === "string" && body.profileUrl.trim()) {
+      allowedPatch.profileUrl = body.profileUrl.trim();
+    }
+    if (typeof body.handle === "string" && body.handle.trim()) {
+      allowedPatch.handle = body.handle.trim().replace(/^@/, "");
+    }
+
+    const updated = await TrackedSource.findByIdAndUpdate(id, allowedPatch, {
+      new: true,
+    }).lean();
+
+    if (!updated) {
+      return res.status(404).json({ error: "Tracked source not found." });
+    }
+
+    return res.json({ source: updated });
+  })
+);
+
+agentRouter.delete(
+  "/sources/:id",
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    await connectToDatabase();
+
+    const deleted = await TrackedSource.findByIdAndDelete(id).lean();
+    if (!deleted) {
+      return res.status(404).json({ error: "Tracked source not found." });
+    }
+
+    await AnalyzedSourcePost.deleteMany({
+      sourceId: id,
+      generatedPostId: null,
+    }).catch(() => {});
+
+    return res.json({ deleted: true, id });
+  })
+);

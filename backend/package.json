@@ -1,0 +1,35 @@
+{
+  "name": "pulsecraft-backend",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "description": "PulseCraft AI standalone Express + TypeScript backend API, FFmpeg 9:16 Reels engine, and autonomous scheduler",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@google/genai": "latest",
+    "@resvg/resvg-js": "^2.6.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "ffmpeg-static": "^5.2.0",
+    "mongoose": "^8.12.0",
+    "msedge-tts": "^2.1.1",
+    "multer": "^1.4.5-lts.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/multer": "^1.4.12",
+    "@types/node": "^20.17.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.0"
+  }
+}

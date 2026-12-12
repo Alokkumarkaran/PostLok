@@ -1,0 +1,686 @@
+import { Router } from "express";
+import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
+import { BrandVoice } from "../models/BrandVoice";
+import { GeneratedPost } from "../models/GeneratedPost";
+import { renderReelMp4WithFfmpeg } from "../services/ffmpegVideoService";
+import {
+  generateStoryboardVisuals,
+  generateVisualForPost,
+} from "../services/imageService";
+import { synthesizeStoryboardVoiceovers } from "../services/ttsService";
+import {
+  generateHumanPost,
+  generateVideoPlanForPost,
+  refineHumanPost,
+  type BrandVoiceContext,
+} from "../services/writingEngine";
+import {
+  AI_MODELS,
+  type AspectRatio,
+  type CaptionStyle,
+  type ContentLanguage,
+  type ImageModelId,
+  type ImageStyle,
+  type SocialPlatform,
+  type VideoMotionStyle,
+} from "../shared/constants";
+import type {
+  RefineAction,
+  StudioGenerateInput,
+  VideoSceneDTO,
+} from "../shared/types";
+import { asyncHandler, sendApiError } from "../utils/apiHelpers";
+import {
+  getStudioJobProgress,
+  setStudioJobProgress,
+} from "../utils/jobProgressStore";
+
+export const studioRouter = Router();
+
+studioRouter.get("/generate", (req, res) => {
+  const jobId = typeof req.query.jobId === "string" ? req.query.jobId : "";
+  if (!jobId) {
+    return res.json({ progress: null });
+  }
+  return res.json({ progress: getStudioJobProgress(jobId) });
+});
+
+studioRouter.post("/generate", async (req, res) => {
+  let activeJobId: string | undefined;
+  try {
+    const body = (req.body || {}) as Partial<StudioGenerateInput> & {
+      jobId?: string;
+    };
+    activeJobId = body.jobId;
+
+    if (!body.inputRaw || !body.inputRaw.trim()) {
+      return res
+        .status(400)
+        .json({ error: "Please enter an idea, topic, or source post." });
+    }
+
+    const platform = body.platform || "facebook";
+    const language = body.language || "English";
+    const tone = body.tone || "Sharp & Conversational";
+    const length = body.length || "medium";
+    const framework = body.framework || "Auto-Rotate";
+    const imageStyle = body.imageStyle || "Editorial Photography";
+    const autoGenerateVideo = body.autoGenerateVideo ?? true;
+    const aspectRatio = autoGenerateVideo ? "9:16" : body.aspectRatio || "9:16";
+    const imageModel = body.imageModel || AI_MODELS.imageDefault;
+    const generateImage = body.generateImage ?? true;
+
+    setStudioJobProgress(activeJobId, {
+      step: 0,
+      progressPct: 10,
+      message: "Stage 1/5: Checking last 15 posts in MongoDB for uniqueness...",
+      done: false,
+    });
+
+    let brandVoice: BrandVoiceContext | undefined;
+    let resolvedVoiceId: string | null = null;
+    const mongoReady = isMongoConfigured();
+
+    if (mongoReady) {
+      await connectToDatabase();
+      if (body.brandVoiceId) {
+        const found = await BrandVoice.findById(body.brandVoiceId).lean();
+        if (found) {
+          resolvedVoiceId = String(found._id);
+          brandVoice = {
+            name: found.name,
+            pageHandle: found.pageHandle,
+            targetAudience: found.targetAudience,
+            toneGuidelines: found.toneGuidelines,
+            bannedWords: found.bannedWords,
+          };
+        }
+      } else {
+        const defaultVoice = await BrandVoice.findOne({ isDefault: true }).lean();
+        if (defaultVoice) {
+          resolvedVoiceId = String(defaultVoice._id);
+          brandVoice = {
+            name: defaultVoice.name,
+            pageHandle: defaultVoice.pageHandle,
+            targetAudience: defaultVoice.targetAudience,
+            toneGuidelines: defaultVoice.toneGuidelines,
+            bannedWords: defaultVoice.bannedWords,
+          };
+        }
+      }
+    }
+
+    setStudioJobProgress(activeJobId, {
+      step: 1,
+      progressPct: 26,
+      message:
+        "Stage 2/5: Crafting copy, captions, audio narration & 5 image prompts...",
+      done: false,
+    });
+
+    const generated = await generateHumanPost({
+      mode: body.mode || "idea",
+      inputRaw: body.inputRaw,
+      platform,
+      language,
+      tone,
+      length,
+      framework,
+      brandVoice,
+      customKeywords: body.customKeywords,
+      imageStyle,
+      aspectRatio,
+    });
+
+    let imageUrl = "";
+    let actualImageModel: string = imageModel;
+    let imageWarning = "";
+    let videoUrl = "";
+    let videoDurationSec = generated.videoPlan.videoDurationSec;
+    let videoWarning = "";
+    let resolvedVideoScenes = generated.videoPlan.videoScenes;
+
+    if (generateImage) {
+      try {
+        if (autoGenerateVideo) {
+          setStudioJobProgress(activeJobId, {
+            step: 2,
+            progressPct: 48,
+            message:
+              "Stage 3/5: Generating 5 distinct 9:16 Cloudflare FLUX scene visuals...",
+            done: false,
+          });
+
+          const storyboard = await generateStoryboardVisuals({
+            scenes: generated.videoPlan.videoScenes,
+            imageStyle,
+            aspectRatio: "9:16",
+            model: imageModel,
+            hookContext: generated.hookLine,
+          });
+          resolvedVideoScenes = storyboard.scenes;
+          imageUrl =
+            storyboard.scenes.find((s) => Boolean(s.imageUrl))?.imageUrl || "";
+          actualImageModel = storyboard.modelUsed;
+          if (storyboard.warnings.length > 0 && !imageUrl) {
+            imageWarning = storyboard.warnings[0];
+          }
+        } else {
+          setStudioJobProgress(activeJobId, {
+            step: 2,
+            progressPct: 58,
+            message: "Stage 3/3: Rendering feed visual via Cloudflare FLUX...",
+            done: false,
+          });
+          const visual = await generateVisualForPost({
+            imagePrompt: generated.imagePrompt,
+            imageStyle,
+            aspectRatio,
+            model: imageModel,
+            hookContext: generated.hookLine,
+          });
+          imageUrl = visual.imageUrl;
+          actualImageModel = visual.modelUsed;
+        }
+      } catch (imgErr) {
+        imageWarning =
+          imgErr instanceof Error
+            ? imgErr.message
+            : "Image generation failed; post text saved.";
+      }
+    }
+
+    if (generateImage && autoGenerateVideo && imageUrl) {
+      try {
+        setStudioJobProgress(activeJobId, {
+          step: 3,
+          progressPct: 68,
+          message: `Stage 4/5: Synthesizing synced ${language} voiceover & preparing captions...`,
+          done: false,
+        });
+
+        const mp4Result = await renderReelMp4WithFfmpeg({
+          scenes: resolvedVideoScenes,
+          fallbackImageUrl: imageUrl,
+          language,
+          hookOverlay: generated.videoPlan.videoHookOverlay,
+          motionStyle: generated.videoPlan.videoMotionStyle,
+          accentColor: generated.videoPlan.videoAccentColor,
+          onProgress: (pct, msg) => {
+            setStudioJobProgress(activeJobId, {
+              step: pct < 20 ? 3 : 4,
+              progressPct: Math.min(99, 68 + Math.round(pct * 0.3)),
+              message: msg,
+              done: false,
+            });
+          },
+        });
+        videoUrl = mp4Result.videoUrl;
+        videoDurationSec = mp4Result.durationSec;
+      } catch (vidErr) {
+        videoWarning =
+          vidErr instanceof Error
+            ? vidErr.message
+            : "FFmpeg MP4 render skipped; 5 scenes still saved.";
+      }
+    }
+
+    setStudioJobProgress(activeJobId, {
+      step: 5,
+      progressPct: 100,
+      message: videoUrl
+        ? "Complete! Post, 5 Cloudflare visuals, audio & 9:16 MP4 Reel ready."
+        : "Complete! Post & visuals ready.",
+      done: true,
+    });
+
+    if (mongoReady) {
+      const saved = await GeneratedPost.create({
+        origin: "manual",
+        brandVoiceId: resolvedVoiceId,
+        inputRaw: body.inputRaw.trim(),
+        platform,
+        language,
+        tone,
+        frameworkUsed: generated.frameworkUsed,
+        openingPattern: generated.openingPattern,
+        hookLine: generated.hookLine,
+        postBody: generated.postBody,
+        engagementCta: generated.engagementCta,
+        hashtags: generated.hashtags,
+        keywordsUsed: generated.keywordsUsed,
+        alternateHooks: generated.alternateHooks,
+        imagePrompt: generated.imagePrompt,
+        imageUrl,
+        imageStyle,
+        aspectRatio,
+        imageModelUsed: actualImageModel,
+        videoPrompt: generated.videoPlan.videoPrompt,
+        videoMotionStyle: generated.videoPlan.videoMotionStyle,
+        videoHookOverlay: generated.videoPlan.videoHookOverlay,
+        videoCaptions: generated.videoPlan.videoCaptions,
+        videoAccentColor: generated.videoPlan.videoAccentColor,
+        videoDurationSec,
+        videoUrl,
+        narrationScript: generated.videoPlan.narrationScript,
+        audioMood: generated.videoPlan.audioMood,
+        videoScenes: resolvedVideoScenes,
+        analytics: generated.analytics,
+        status: "ready",
+        isFavorite: false,
+      });
+
+      return res.json({
+        post: saved.toObject(),
+        writerModelUsed: generated.modelUsed,
+        imageWarning: imageWarning || undefined,
+        videoWarning: videoWarning || undefined,
+        savedToDatabase: true,
+      });
+    }
+
+    return res.json({
+      post: {
+        _id: `temp-${Date.now()}`,
+        origin: "manual",
+        brandVoiceId: null,
+        inputRaw: body.inputRaw.trim(),
+        platform,
+        language,
+        tone,
+        frameworkUsed: generated.frameworkUsed,
+        openingPattern: generated.openingPattern,
+        hookLine: generated.hookLine,
+        postBody: generated.postBody,
+        engagementCta: generated.engagementCta,
+        hashtags: generated.hashtags,
+        keywordsUsed: generated.keywordsUsed,
+        alternateHooks: generated.alternateHooks,
+        imagePrompt: generated.imagePrompt,
+        imageUrl,
+        imageStyle,
+        aspectRatio,
+        imageModelUsed: actualImageModel,
+        videoPrompt: generated.videoPlan.videoPrompt,
+        videoMotionStyle: generated.videoPlan.videoMotionStyle,
+        videoHookOverlay: generated.videoPlan.videoHookOverlay,
+        videoCaptions: generated.videoPlan.videoCaptions,
+        videoAccentColor: generated.videoPlan.videoAccentColor,
+        videoDurationSec,
+        videoUrl,
+        narrationScript: generated.videoPlan.narrationScript,
+        audioMood: generated.videoPlan.audioMood,
+        videoScenes: resolvedVideoScenes,
+        analytics: generated.analytics,
+        status: "draft",
+        isFavorite: false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      writerModelUsed: generated.modelUsed,
+      imageWarning: imageWarning || undefined,
+      videoWarning: videoWarning || undefined,
+      savedToDatabase: false,
+    });
+  } catch (err) {
+    setStudioJobProgress(activeJobId, {
+      step: 0,
+      progressPct: 0,
+      message: err instanceof Error ? err.message : "Generation failed",
+      done: true,
+      error: err instanceof Error ? err.message : "Failed",
+    });
+    return sendApiError(res, err, "Failed to generate post");
+  }
+});
+
+studioRouter.post(
+  "/image",
+  asyncHandler(async (req, res) => {
+    const body = (req.body || {}) as {
+      postId?: string;
+      imagePrompt: string;
+      imageStyle?: ImageStyle;
+      aspectRatio?: AspectRatio;
+      imageModel?: ImageModelId;
+      tweakInstruction?: string;
+      hookContext?: string;
+    };
+
+    if (!body.imagePrompt?.trim()) {
+      return res
+        .status(400)
+        .json({ error: "imagePrompt is required to generate an image." });
+    }
+
+    const imageStyle = body.imageStyle || "Editorial Photography";
+    const aspectRatio = body.aspectRatio || "4:5";
+    const imageModel = body.imageModel || AI_MODELS.imageDefault;
+
+    const result = await generateVisualForPost({
+      imagePrompt: body.imagePrompt.trim(),
+      imageStyle,
+      aspectRatio,
+      model: imageModel,
+      tweakInstruction: body.tweakInstruction,
+      hookContext: body.hookContext,
+    });
+
+    if (
+      body.postId &&
+      !body.postId.startsWith("temp-") &&
+      isMongoConfigured()
+    ) {
+      await connectToDatabase();
+      await GeneratedPost.findByIdAndUpdate(body.postId, {
+        imageUrl: result.imageUrl,
+        imagePrompt: body.imagePrompt.trim(),
+        imageStyle,
+        aspectRatio,
+        imageModelUsed: result.modelUsed,
+      });
+    }
+
+    return res.json(result);
+  })
+);
+
+studioRouter.post(
+  "/refine",
+  asyncHandler(async (req, res) => {
+    const body = (req.body || {}) as {
+      postId?: string;
+      action: RefineAction;
+      platform?: SocialPlatform;
+      language?: ContentLanguage;
+      hookLine: string;
+      postBody: string;
+      engagementCta: string;
+      alternateHooks?: string[];
+      whyItWorks?: string;
+    };
+
+    if (!body.action || !body.hookLine || !body.postBody) {
+      return res
+        .status(400)
+        .json({ error: "Missing refinement action or post content." });
+    }
+
+    const refined = await refineHumanPost({
+      action: body.action,
+      platform: body.platform || "facebook",
+      language: body.language || "English",
+      hookLine: body.hookLine,
+      postBody: body.postBody,
+      engagementCta: body.engagementCta || "",
+      alternateHooks: body.alternateHooks || [],
+      whyItWorks: body.whyItWorks,
+    });
+
+    if (
+      body.postId &&
+      !body.postId.startsWith("temp-") &&
+      isMongoConfigured()
+    ) {
+      await connectToDatabase();
+      await GeneratedPost.findByIdAndUpdate(body.postId, {
+        hookLine: refined.hookLine,
+        postBody: refined.postBody,
+        engagementCta: refined.engagementCta,
+        alternateHooks: refined.alternateHooks,
+        analytics: refined.analytics,
+      });
+    }
+
+    return res.json(refined);
+  })
+);
+
+studioRouter.post(
+  "/tts",
+  asyncHandler(async (req, res) => {
+    const body = (req.body || {}) as {
+      scenes?: VideoSceneDTO[];
+      language?: ContentLanguage;
+    };
+
+    if (!Array.isArray(body.scenes) || body.scenes.length === 0) {
+      return res.status(400).json({
+        error: "At least one storyboard scene is required for audio synthesis.",
+      });
+    }
+
+    const { scenes, audioGeneratedCount } = await synthesizeStoryboardVoiceovers(
+      body.scenes.slice(0, 6),
+      body.language || "English"
+    );
+
+    return res.json({ scenes, audioGeneratedCount });
+  })
+);
+
+studioRouter.post(
+  "/video-plan",
+  asyncHandler(async (req, res) => {
+    const body = (req.body || {}) as {
+      postId?: string;
+      hookLine: string;
+      postBody?: string;
+      engagementCta?: string;
+      imagePrompt: string;
+      language?: ContentLanguage;
+      preferredMotionStyle?: VideoMotionStyle;
+    };
+
+    if (!body.hookLine?.trim() && !body.imagePrompt?.trim()) {
+      return res.status(400).json({
+        error: "hookLine or imagePrompt is required to build a video plan.",
+      });
+    }
+
+    const plan = await generateVideoPlanForPost({
+      hookLine: body.hookLine || "",
+      postBody: body.postBody || "",
+      engagementCta: body.engagementCta || "",
+      imagePrompt: body.imagePrompt || body.hookLine || "",
+      language: body.language || "English",
+      preferredMotionStyle: body.preferredMotionStyle,
+    });
+
+    if (
+      body.postId &&
+      !body.postId.startsWith("temp-") &&
+      isMongoConfigured()
+    ) {
+      await connectToDatabase();
+      await GeneratedPost.findByIdAndUpdate(body.postId, {
+        videoPrompt: plan.videoPrompt,
+        videoMotionStyle: plan.videoMotionStyle,
+        videoHookOverlay: plan.videoHookOverlay,
+        videoCaptions: plan.videoCaptions,
+        videoAccentColor: plan.videoAccentColor,
+        videoDurationSec: plan.videoDurationSec,
+        narrationScript: plan.narrationScript,
+        audioMood: plan.audioMood,
+        videoScenes: plan.videoScenes,
+      });
+    }
+
+    return res.json({ videoPlan: plan });
+  })
+);
+
+studioRouter.post(
+  "/video-render",
+  asyncHandler(async (req, res) => {
+    const body = (req.body || {}) as {
+      postId?: string;
+      scenes?: VideoSceneDTO[];
+      fallbackImageUrl?: string;
+      language?: ContentLanguage;
+      hookOverlay?: string;
+      motionStyle?: VideoMotionStyle;
+      captionStyle?: CaptionStyle;
+      accentColor?: string;
+      videoPrompt?: string;
+    };
+
+    const scenes = Array.isArray(body.scenes) ? body.scenes : [];
+    if (scenes.length === 0 && !body.fallbackImageUrl) {
+      return res.status(400).json({
+        error: "Scenes or imageUrl required to render FFmpeg MP4 Reel.",
+      });
+    }
+
+    const result = await renderReelMp4WithFfmpeg({
+      postId: body.postId,
+      scenes,
+      fallbackImageUrl: body.fallbackImageUrl,
+      language: body.language || "English",
+      hookOverlay: body.hookOverlay,
+      motionStyle: body.motionStyle,
+      captionStyle: body.captionStyle,
+      accentColor: body.accentColor,
+    });
+
+    if (
+      body.postId &&
+      !body.postId.startsWith("temp-") &&
+      isMongoConfigured()
+    ) {
+      await connectToDatabase();
+      await GeneratedPost.findByIdAndUpdate(body.postId, {
+        videoUrl: result.videoUrl,
+        videoDurationSec: result.durationSec,
+        videoScenes: scenes,
+        ...(body.videoPrompt ? { videoPrompt: body.videoPrompt } : {}),
+        ...(body.motionStyle ? { videoMotionStyle: body.motionStyle } : {}),
+        ...(body.accentColor ? { videoAccentColor: body.accentColor } : {}),
+        ...(body.hookOverlay ? { videoHookOverlay: body.hookOverlay } : {}),
+      });
+    }
+
+    return res.json(result);
+  })
+);
+
+studioRouter.post(
+  "/video-scenes",
+  asyncHandler(async (req, res) => {
+    const body = (req.body || {}) as {
+      postId?: string;
+      hookLine: string;
+      postBody?: string;
+      engagementCta?: string;
+      imagePrompt: string;
+      language?: ContentLanguage;
+      imageStyle?: ImageStyle;
+      imageModel?: ImageModelId;
+      preferredMotionStyle?: VideoMotionStyle;
+      existingScenes?: VideoSceneDTO[];
+      regeneratePlan?: boolean;
+    };
+
+    if (!body.hookLine?.trim() && !body.imagePrompt?.trim()) {
+      return res.status(400).json({
+        error: "hookLine or imagePrompt is required to build Reel scenes.",
+      });
+    }
+
+    const needNewPlan =
+      body.regeneratePlan ||
+      !body.existingScenes ||
+      body.existingScenes.length < 4;
+
+    const plan = needNewPlan
+      ? await generateVideoPlanForPost({
+          hookLine: body.hookLine || "",
+          postBody: body.postBody || "",
+          engagementCta: body.engagementCta || "",
+          imagePrompt: body.imagePrompt || body.hookLine || "",
+          language: body.language || "English",
+          preferredMotionStyle: body.preferredMotionStyle,
+        })
+      : {
+          videoPrompt: "",
+          videoMotionStyle:
+            body.preferredMotionStyle ||
+            ("Ken Burns Cinematic Zoom" as VideoMotionStyle),
+          videoHookOverlay: body.hookLine.slice(0, 55),
+          videoCaptions: body.existingScenes!.map((s) => s.caption),
+          videoAccentColor: "#f59e0b",
+          videoDurationSec: 15,
+          videoScenes: body.existingScenes!,
+        };
+
+    const storyboard = await generateStoryboardVisuals({
+      scenes: plan.videoScenes,
+      imageStyle: body.imageStyle || "Editorial Photography",
+      aspectRatio: "9:16",
+      model: body.imageModel || AI_MODELS.imageDefault,
+      hookContext: body.hookLine,
+    });
+
+    const resolvedPlan = {
+      ...plan,
+      videoScenes: storyboard.scenes,
+    };
+
+    const leadImageUrl =
+      storyboard.scenes.find((s) => Boolean(s.imageUrl))?.imageUrl || "";
+
+    let videoUrl = "";
+    let videoDurationSec = resolvedPlan.videoDurationSec || 15;
+    if (leadImageUrl) {
+      const mp4 = await renderReelMp4WithFfmpeg({
+        postId: body.postId,
+        scenes: resolvedPlan.videoScenes,
+        fallbackImageUrl: leadImageUrl,
+        language: body.language || "English",
+        hookOverlay: resolvedPlan.videoHookOverlay,
+        motionStyle: resolvedPlan.videoMotionStyle,
+        accentColor: resolvedPlan.videoAccentColor,
+      });
+      videoUrl = mp4.videoUrl;
+      videoDurationSec = mp4.durationSec;
+    }
+
+    if (
+      body.postId &&
+      !body.postId.startsWith("temp-") &&
+      isMongoConfigured()
+    ) {
+      await connectToDatabase();
+      const updatePatch: Record<string, unknown> = {
+        aspectRatio: "9:16",
+        videoScenes: resolvedPlan.videoScenes,
+        imageModelUsed: storyboard.modelUsed,
+        videoDurationSec,
+      };
+      if (videoUrl) {
+        updatePatch.videoUrl = videoUrl;
+      }
+      if (needNewPlan) {
+        updatePatch.videoPrompt = resolvedPlan.videoPrompt;
+        updatePatch.videoMotionStyle = resolvedPlan.videoMotionStyle;
+        updatePatch.videoHookOverlay = resolvedPlan.videoHookOverlay;
+        updatePatch.videoCaptions = resolvedPlan.videoCaptions;
+        updatePatch.videoAccentColor = resolvedPlan.videoAccentColor;
+        updatePatch.narrationScript = resolvedPlan.narrationScript;
+        updatePatch.audioMood = resolvedPlan.audioMood;
+      }
+      if (leadImageUrl) {
+        updatePatch.imageUrl = leadImageUrl;
+      }
+      await GeneratedPost.findByIdAndUpdate(body.postId, updatePatch);
+    }
+
+    return res.json({
+      videoPlan: { ...resolvedPlan, videoDurationSec },
+      imageUrl: leadImageUrl,
+      videoUrl,
+      modelUsed: storyboard.modelUsed,
+      warnings: storyboard.warnings,
+    });
+  })
+);
