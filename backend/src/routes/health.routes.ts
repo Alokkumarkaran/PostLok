@@ -5,6 +5,8 @@ import {
   resolveRequestUser,
   type AuthenticatedRequest,
 } from "../middleware/authMiddleware";
+import { extractRequestedCollectionId } from "../middleware/collectionMiddleware";
+import { resolveCollectionCredentials } from "../services/collectionService";
 import {
   isFacebookConfigured,
   verifyFacebookConnection,
@@ -67,14 +69,25 @@ healthRouter.get(
           ? "apify"
           : "demo-fallback";
 
-    const fb = isFacebookConfigured();
-    const ig = isInstagramConfigured();
-    const yt = isYouTubeConfigured();
+    const requestedCollectionId = extractRequestedCollectionId(req);
+    const resolvedCreds = mongoConnected
+      ? await resolveCollectionCredentials(requestedCollectionId || undefined).catch(() => null)
+      : null;
+
+    const fb = isFacebookConfigured(resolvedCreds?.facebook);
+    const ig = isInstagramConfigured(resolvedCreds?.instagram);
+    const yt = isYouTubeConfigured(resolvedCreds?.youtube);
     const cloudflareImageConfigured = isCloudflareImageConfigured();
     const [liveMeta, liveInstagram, liveYouTube] = await Promise.all([
-      verifyMeta && fb.configured ? verifyFacebookConnection() : Promise.resolve(undefined),
-      verifyMeta && ig.configured ? verifyInstagramConnection() : Promise.resolve(undefined),
-      verifyMeta && yt.configured ? verifyYouTubeConnection() : Promise.resolve(undefined),
+      verifyMeta && fb.configured
+        ? verifyFacebookConnection(resolvedCreds?.facebook)
+        : Promise.resolve(undefined),
+      verifyMeta && ig.configured
+        ? verifyInstagramConnection(resolvedCreds?.instagram)
+        : Promise.resolve(undefined),
+      verifyMeta && yt.configured
+        ? verifyYouTubeConnection(resolvedCreds?.youtube)
+        : Promise.resolve(undefined),
     ]);
 
     const cronConfigured = Boolean(

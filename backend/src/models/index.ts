@@ -1,3 +1,7 @@
+export {
+  AccountCollection,
+  type IAccountCollection,
+} from "./AccountCollection";
 export { BrandVoice, type IBrandVoice } from "./BrandVoice";
 export { TrackedSource, type ITrackedSource } from "./TrackedSource";
 export {

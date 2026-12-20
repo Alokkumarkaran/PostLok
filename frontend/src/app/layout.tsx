@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
 import { AuthProvider } from "@frontend/components/auth/AuthProvider";
+import { CollectionModal } from "@frontend/components/collections/CollectionModal";
+import { CollectionProvider } from "@frontend/components/collections/CollectionProvider";
 import { AppShell } from "@frontend/components/layout/AppShell";
 import { ThemeProvider } from "@frontend/components/layout/ThemeProvider";
 import { ToastProvider } from "@frontend/components/layout/ToastProvider";
@@ -35,7 +37,10 @@ export default function RootLayout({
         <ThemeProvider>
           <ToastProvider>
             <AuthProvider>
-              <AppShell>{children}</AppShell>
+              <CollectionProvider>
+                <AppShell>{children}</AppShell>
+                <CollectionModal />
+              </CollectionProvider>
             </AuthProvider>
           </ToastProvider>
         </ThemeProvider>

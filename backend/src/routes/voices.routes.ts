@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
+import type { ScopedRequest } from "../middleware/collectionMiddleware";
 import { BrandVoice } from "../models/BrandVoice";
 import { asyncHandler } from "../utils/apiHelpers";
 
@@ -7,12 +8,13 @@ export const voicesRouter = Router();
 
 voicesRouter.get(
   "/",
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     if (!isMongoConfigured()) {
       return res.json({ voices: [], dbConfigured: false });
     }
     await connectToDatabase();
-    const voices = await BrandVoice.find({})
+    const filter = req.collectionId ? { collectionId: req.collectionId } : {};
+    const voices = await BrandVoice.find(filter)
       .sort({ isDefault: -1, createdAt: -1 })
       .lean();
     return res.json({ voices, dbConfigured: true });
@@ -21,8 +23,10 @@ voicesRouter.get(
 
 voicesRouter.post(
   "/",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     await connectToDatabase();
+    const collectionId = req.collectionId;
+    const scope = collectionId ? { collectionId } : {};
     const body = (req.body || {}) as {
       name: string;
       pageHandle?: string;
@@ -52,10 +56,11 @@ voicesRouter.post(
           .filter(Boolean);
 
     if (body.isDefault) {
-      await BrandVoice.updateMany({}, { $set: { isDefault: false } });
+      await BrandVoice.updateMany(scope, { $set: { isDefault: false } });
     }
 
     const created = await BrandVoice.create({
+      ...(collectionId ? { collectionId } : {}),
       name: body.name.trim(),
       pageHandle: body.pageHandle?.trim() || "",
       targetAudience: body.targetAudience.trim(),
@@ -72,9 +77,10 @@ voicesRouter.post(
 
 voicesRouter.patch(
   "/:id",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const { id } = req.params;
     await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
     const body = (req.body || {}) as Record<string, unknown>;
     const patch: Record<string, unknown> = {};
@@ -105,13 +111,18 @@ voicesRouter.patch(
     if (typeof body.isDefault === "boolean") {
       patch.isDefault = body.isDefault;
       if (body.isDefault) {
-        await BrandVoice.updateMany({ _id: { $ne: id } }, { isDefault: false });
+        await BrandVoice.updateMany(
+          { ...scope, _id: { $ne: id } },
+          { isDefault: false }
+        );
       }
     }
 
-    const updated = await BrandVoice.findByIdAndUpdate(id, patch, {
-      new: true,
-    }).lean();
+    const updated = await BrandVoice.findOneAndUpdate(
+      { _id: id, ...scope },
+      patch,
+      { new: true }
+    ).lean();
 
     if (!updated) {
       return res.status(404).json({ error: "Brand voice not found." });
@@ -123,11 +134,15 @@ voicesRouter.patch(
 
 voicesRouter.delete(
   "/:id",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const { id } = req.params;
     await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
-    const deleted = await BrandVoice.findByIdAndDelete(id).lean();
+    const deleted = await BrandVoice.findOneAndDelete({
+      _id: id,
+      ...scope,
+    }).lean();
     if (!deleted) {
       return res.status(404).json({ error: "Brand voice not found." });
     }

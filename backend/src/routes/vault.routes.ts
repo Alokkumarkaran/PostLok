@@ -1,6 +1,7 @@
 import { Router } from "express";
 import multer from "multer";
 import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
+import type { ScopedRequest } from "../middleware/collectionMiddleware";
 import { GeneratedPost } from "../models/GeneratedPost";
 import { FacebookPublishError } from "../services/facebookPublisher";
 import {
@@ -16,7 +17,7 @@ const upload = multer({ storage: multer.memoryStorage() });
 
 vaultRouter.get(
   "/",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     if (!isMongoConfigured()) {
       return res.json({ posts: [], dbConfigured: false });
     }
@@ -36,6 +37,7 @@ vaultRouter.get(
         : 100;
 
     const query: Record<string, unknown> = {};
+    if (req.collectionId) query.collectionId = req.collectionId;
     if (origin && origin !== "all") query.origin = origin;
     if (status && status !== "all") query.status = status;
     if (platform && platform !== "all") query.platform = platform;
@@ -63,7 +65,7 @@ vaultRouter.get(
 
 vaultRouter.post(
   "/",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     await connectToDatabase();
     const body = (req.body || {}) as Record<string, unknown>;
     const hookLine = String(body.hookLine || "").trim();
@@ -86,6 +88,7 @@ vaultRouter.post(
     });
 
     const created = await GeneratedPost.create({
+      ...(req.collectionId ? { collectionId: req.collectionId } : {}),
       origin: body.origin === "agent" ? "agent" : "manual",
       inputRaw: String(body.inputRaw || hookLine),
       platform: body.platform || "facebook",
@@ -131,11 +134,12 @@ vaultRouter.post(
 
 vaultRouter.get(
   "/:id",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const { id } = req.params;
     await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
-    const post = await GeneratedPost.findById(id)
+    const post = await GeneratedPost.findOne({ _id: id, ...scope })
       .populate("sourcePostId")
       .lean();
 
@@ -149,11 +153,12 @@ vaultRouter.get(
 
 vaultRouter.patch(
   "/:id",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const { id } = req.params;
     await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
-    const existing = await GeneratedPost.findById(id);
+    const existing = await GeneratedPost.findOne({ _id: id, ...scope });
     if (!existing) {
       return res.status(404).json({ error: "Post not found." });
     }
@@ -225,11 +230,15 @@ vaultRouter.patch(
 
 vaultRouter.delete(
   "/:id",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const { id } = req.params;
     await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
-    const deleted = await GeneratedPost.findByIdAndDelete(id).lean();
+    const deleted = await GeneratedPost.findOneAndDelete({
+      _id: id,
+      ...scope,
+    }).lean();
     if (!deleted) {
       return res.status(404).json({ error: "Post not found." });
     }
@@ -238,12 +247,13 @@ vaultRouter.delete(
   })
 );
 
-vaultRouter.post("/:id/publish", async (req, res) => {
+vaultRouter.post("/:id/publish", async (req: ScopedRequest, res) => {
   try {
     const { id } = req.params;
     await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
-    const post = await GeneratedPost.findById(id);
+    const post = await GeneratedPost.findOne({ _id: id, ...scope });
     if (!post) {
       return res.status(404).json({ error: "Post not found." });
     }
@@ -300,12 +310,13 @@ vaultRouter.post("/:id/publish", async (req, res) => {
   }
 });
 
-vaultRouter.post("/:id/publish-video", upload.single("video"), async (req, res) => {
+vaultRouter.post("/:id/publish-video", upload.single("video"), async (req: ScopedRequest, res) => {
   try {
     const { id } = req.params;
     await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
-    const post = await GeneratedPost.findById(id);
+    const post = await GeneratedPost.findOne({ _id: id, ...scope });
     if (!post) {
       return res.status(404).json({ error: "Post not found." });
     }

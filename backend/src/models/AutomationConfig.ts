@@ -1,4 +1,4 @@
-import mongoose, { Schema, type Document, type Model } from "mongoose";
+import mongoose, { Schema, type Document, type Model, type Types } from "mongoose";
 import type {
   ContentLanguage,
   PublishTargetPlatform,
@@ -17,6 +17,7 @@ export type LiveAutomationStage =
 
 export interface IAutomationConfig extends Document {
   key: string;
+  collectionId?: Types.ObjectId | null;
   isEnabled: boolean;
   intervalMinutes: number;
   targetLanguage: ContentLanguage;
@@ -41,6 +42,12 @@ export interface IAutomationConfig extends Document {
 const AutomationConfigSchema = new Schema<IAutomationConfig>(
   {
     key: { type: String, required: true, unique: true, default: "default" },
+    collectionId: {
+      type: Schema.Types.ObjectId,
+      ref: "AccountCollection",
+      default: null,
+      index: true,
+    },
     isEnabled: { type: Boolean, default: false },
     intervalMinutes: { type: Number, default: 0, min: 0, max: 10080 },
     targetLanguage: {

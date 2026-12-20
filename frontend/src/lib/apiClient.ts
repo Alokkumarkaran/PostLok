@@ -4,7 +4,44 @@ const RAW_BASE = (process.env.NEXT_PUBLIC_API_URL || "")
 
 const TOKEN_STORAGE_KEY = "postlok_auth_token";
 const LEGACY_TOKEN_STORAGE_KEY = "pulsecraft_auth_token";
+const ACTIVE_COLLECTION_KEY = "postlok_active_collection_id";
 const unauthorizedListeners = new Set<() => void>();
+const collectionNotFoundListeners = new Set<() => void>();
+let inMemoryCollectionId = "";
+
+export function getActiveCollectionId(): string {
+  if (inMemoryCollectionId) return inMemoryCollectionId;
+  if (typeof window === "undefined") return "";
+  try {
+    const saved = window.localStorage.getItem(ACTIVE_COLLECTION_KEY) || "";
+    inMemoryCollectionId = saved;
+    return saved;
+  } catch {
+    return "";
+  }
+}
+
+export function setActiveCollectionId(id: string | null): void {
+  const clean = (id || "").trim();
+  inMemoryCollectionId = clean;
+  if (typeof window === "undefined") return;
+  try {
+    if (clean) {
+      window.localStorage.setItem(ACTIVE_COLLECTION_KEY, clean);
+    } else {
+      window.localStorage.removeItem(ACTIVE_COLLECTION_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function subscribeCollectionNotFound(cb: () => void): () => void {
+  collectionNotFoundListeners.add(cb);
+  return () => {
+    collectionNotFoundListeners.delete(cb);
+  };
+}
 
 export function getApiBaseUrl(): string {
   return RAW_BASE;
@@ -83,6 +120,15 @@ export async function apiFetch(
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
+  const activeCollectionId = getActiveCollectionId();
+  if (
+    activeCollectionId &&
+    !headers.has("X-Collection-Id") &&
+    !input.startsWith("/api/auth/") &&
+    !input.startsWith("/api/collections")
+  ) {
+    headers.set("X-Collection-Id", activeCollectionId);
+  }
 
   const res = await fetch(apiUrl(input), {
     ...init,
@@ -99,6 +145,18 @@ export async function apiFetch(
   if (res.status === 401 && !isAuthEndpoint) {
     setAuthToken(null);
     unauthorizedListeners.forEach((cb) => cb());
+  }
+
+  if (res.status === 404 && activeCollectionId && !input.startsWith("/api/collections")) {
+    res
+      .clone()
+      .json()
+      .then((d: { code?: string }) => {
+        if (d?.code === "COLLECTION_NOT_FOUND") {
+          collectionNotFoundListeners.forEach((cb) => cb());
+        }
+      })
+      .catch(() => {});
   }
 
   return res;

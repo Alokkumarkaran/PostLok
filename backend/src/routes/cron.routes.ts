@@ -1,9 +1,15 @@
 import { Router } from "express";
+import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
+import { AccountCollection } from "../models/AccountCollection";
 import { runAgentPipeline } from "../services/agentOrchestrator";
 import {
   getOrCreateAutomationConfig,
   recordManualRunTimestamp,
 } from "../services/automationScheduler";
+import {
+  ensureDefaultCollection,
+  getAutomationConfigKey,
+} from "../services/collectionService";
 import { asyncHandler } from "../utils/apiHelpers";
 
 export const cronRouter = Router();
@@ -32,26 +38,75 @@ cronRouter.all(
       return res.status(401).json({ error: "Unauthorized cron invocation." });
     }
 
-    const config = await getOrCreateAutomationConfig();
+    const requestedColId =
+      typeof req.query.collectionId === "string" ? req.query.collectionId.trim() : "";
 
-    const log = await runAgentPipeline({
-      triggerType: "cron",
-      onlyDueSources: false,
-      highInteractionMode: config.highInteractionMode,
-      maxPostsPerRun: config.maxPostsPerRun,
-      forceAutoPublish: config.forceAutoPublish,
-      publishPlatforms: config.publishPlatforms,
-      autoGenerateReels: config.autoGenerateReels ?? true,
-      targetLanguage: config.targetLanguage,
-      targetTone: config.targetTone,
-    });
+    if (requestedColId) {
+      const config = await getOrCreateAutomationConfig(requestedColId);
+      const log = await runAgentPipeline({
+        collectionId: config.collectionId || requestedColId,
+        configKey: config.key,
+        triggerType: "cron",
+        onlyDueSources: false,
+        highInteractionMode: config.highInteractionMode,
+        maxPostsPerRun: config.maxPostsPerRun,
+        forceAutoPublish: config.forceAutoPublish,
+        publishPlatforms: config.publishPlatforms,
+        autoGenerateReels: config.autoGenerateReels ?? true,
+        targetLanguage: config.targetLanguage,
+        targetTone: config.targetTone,
+      });
 
-    await recordManualRunTimestamp(
-      `Cron: ${log?.status ?? "completed"} · Rewritten: ${
-        log?.postsGenerated ?? 0
-      } · Auto-Posted: ${log?.postsAutoPublished ?? 0}`
-    );
+      await recordManualRunTimestamp(
+        `Cron: ${log?.status ?? "completed"} · Rewritten: ${
+          log?.postsGenerated ?? 0
+        } · Auto-Posted: ${log?.postsAutoPublished ?? 0}`,
+        config.collectionId || requestedColId
+      );
 
-    return res.json({ ok: true, runLog: log });
+      return res.json({ ok: true, runLog: log });
+    }
+
+    // Run for all collections with automation enabled (or default if none enabled)
+    if (!isMongoConfigured()) {
+      return res.json({ ok: true, results: [] });
+    }
+    await connectToDatabase();
+    const def = await ensureDefaultCollection();
+    const allCols = await AccountCollection.find({}).select("_id isDefault").lean();
+    const results = [];
+
+    for (const col of allCols) {
+      const id = String(col._id);
+      const config = await getOrCreateAutomationConfig(id);
+      if (!config.isEnabled && allCols.length > 1) {
+        continue;
+      }
+      const configKey = getAutomationConfigKey(id, Boolean(col.isDefault || id === String(def._id)));
+      const log = await runAgentPipeline({
+        collectionId: id,
+        configKey,
+        triggerType: "cron",
+        onlyDueSources: false,
+        highInteractionMode: config.highInteractionMode,
+        maxPostsPerRun: config.maxPostsPerRun,
+        forceAutoPublish: config.forceAutoPublish,
+        publishPlatforms: config.publishPlatforms,
+        autoGenerateReels: config.autoGenerateReels ?? true,
+        targetLanguage: config.targetLanguage,
+        targetTone: config.targetTone,
+      });
+
+      await recordManualRunTimestamp(
+        `Cron: ${log?.status ?? "completed"} · Rewritten: ${
+          log?.postsGenerated ?? 0
+        } · Auto-Posted: ${log?.postsAutoPublished ?? 0}`,
+        id
+      );
+
+      results.push({ collectionId: id, runLog: log });
+    }
+
+    return res.json({ ok: true, results, runLog: results[0]?.runLog });
   })
 );

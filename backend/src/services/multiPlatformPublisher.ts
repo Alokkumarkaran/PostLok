@@ -12,6 +12,7 @@ import type {
   PlatformPublishEntry,
   PlatformPublishOutcome,
 } from "../shared/types";
+import { resolveCollectionCredentials } from "./collectionService";
 import {
   isFacebookConfigured,
   publishToFacebookPage,
@@ -87,6 +88,9 @@ export async function publishPostToPlatforms(params: {
   const { post, scheduledFor } = params;
   const platforms = normalizePublishPlatforms(params.platforms, ["facebook"]);
   const targetVideoUrl = params.videoUrlOverride?.trim() || post.videoUrl?.trim() || "";
+  const resolvedCreds = await resolveCollectionCredentials(
+    post.collectionId ? String(post.collectionId) : undefined
+  );
 
   let cachedVideo:
     | { buffer: Buffer; filename: string; mimeType: string }
@@ -107,10 +111,10 @@ export async function publishPostToPlatforms(params: {
   for (const platform of platforms) {
     try {
       if (platform === "facebook") {
-        const fbCfg = isFacebookConfigured();
+        const fbCfg = isFacebookConfigured(resolvedCreds.facebook);
         if (!fbCfg.configured) {
           throw new Error(
-            "Facebook Page credentials not configured (FACEBOOK_PAGE_ID / FACEBOOK_PAGE_ACCESS_TOKEN)."
+            `Facebook Page credentials not configured for "${resolvedCreds.collectionName}". Open Accounts -> Edit to connect Facebook.`
           );
         }
         const fbFormatted = buildFacebookFormat(post);
@@ -125,12 +129,14 @@ export async function publishPostToPlatforms(params: {
               mimeType: vid.mimeType,
               description: fbFormatted.text,
               title: post.hookLine,
+              credentials: resolvedCreds.facebook,
             });
           } else {
             res = await publishToFacebookPage({
               message: fbFormatted.text,
               imageUrl: post.imageUrl || undefined,
               scheduledFor,
+              credentials: resolvedCreds.facebook,
             });
           }
         } else {
@@ -138,6 +144,7 @@ export async function publishPostToPlatforms(params: {
             message: fbFormatted.text,
             imageUrl: post.imageUrl || undefined,
             scheduledFor,
+            credentials: resolvedCreds.facebook,
           });
         }
 
@@ -156,10 +163,10 @@ export async function publishPostToPlatforms(params: {
           postUrl,
         });
       } else if (platform === "instagram") {
-        const igCfg = isInstagramConfigured();
+        const igCfg = isInstagramConfigured(resolvedCreds.instagram);
         if (!igCfg.configured) {
           throw new Error(
-            "Instagram is not configured. Link an IG Professional account to FACEBOOK_PAGE_ID or set INSTAGRAM_ACCOUNT_ID."
+            `Instagram is not configured for "${resolvedCreds.collectionName}". Link an IG Professional account to this collection's Facebook Page or set Instagram Account ID.`
           );
         }
         const igFormatted = buildInstagramFormat(post);
@@ -168,11 +175,13 @@ export async function publishPostToPlatforms(params: {
           res = await publishReelToInstagram({
             videoUrl: targetVideoUrl,
             caption: igFormatted.fullCaption,
+            credentials: resolvedCreds.instagram,
           });
         } else if (post.imageUrl) {
           res = await publishPhotoToInstagram({
             imageUrl: post.imageUrl,
             caption: igFormatted.fullCaption,
+            credentials: resolvedCreds.instagram,
           });
         } else {
           throw new Error(
@@ -194,10 +203,10 @@ export async function publishPostToPlatforms(params: {
           postUrl: res.postUrl,
         });
       } else if (platform === "youtube") {
-        const ytCfg = isYouTubeConfigured();
+        const ytCfg = isYouTubeConfigured(resolvedCreds.youtube);
         if (!ytCfg.configured) {
           throw new Error(
-            "YouTube Data API v3 is not configured (YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, YOUTUBE_REFRESH_TOKEN)."
+            `YouTube Data API v3 is not configured for "${resolvedCreds.collectionName}". Open Accounts -> Edit to connect YouTube Shorts.`
           );
         }
         const vid = await ensureVideoBuffer();
@@ -213,6 +222,7 @@ export async function publishPostToPlatforms(params: {
           title: ytFormatted.title,
           description: ytFormatted.description,
           tags: ytFormatted.tags,
+          credentials: resolvedCreds.youtube,
         });
 
         nextResults.youtube = {

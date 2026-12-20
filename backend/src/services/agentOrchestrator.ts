@@ -14,6 +14,7 @@ import {
 import { generateStructuredJson, isGeminiConfigured } from "../ai/genai";
 import { connectToDatabase } from "../db/mongodb";
 import type { AgentAnalysisDTO } from "../shared/types";
+import { AccountCollection } from "../models/AccountCollection";
 import { AgentRunLog, type IAgentRunLogEntry } from "../models/AgentRunLog";
 import { AnalyzedSourcePost } from "../models/AnalyzedSourcePost";
 import {
@@ -23,6 +24,11 @@ import {
 import { BrandVoice } from "../models/BrandVoice";
 import { GeneratedPost } from "../models/GeneratedPost";
 import { TrackedSource, type ITrackedSource } from "../models/TrackedSource";
+import {
+  ensureDefaultCollection,
+  getAutomationConfigKey,
+  isValidObjectId,
+} from "./collectionService";
 import { renderReelMp4WithFfmpeg } from "./ffmpegVideoService";
 import {
   generateStoryboardVisuals,
@@ -173,15 +179,34 @@ export async function analyzeRawPostWithGemini(params: {
   };
 }
 
-async function loadDefaultBrandVoice(): Promise<{
+async function resolveEffectiveCollection(collectionId?: string | null): Promise<{
+  id: string;
+  configKey: string;
+}> {
+  if (collectionId && collectionId !== "default" && isValidObjectId(collectionId)) {
+    const found = await AccountCollection.findById(collectionId)
+      .select("_id isDefault")
+      .lean();
+    if (found) {
+      const id = String(found._id);
+      return { id, configKey: getAutomationConfigKey(id, Boolean(found.isDefault)) };
+    }
+  }
+  const def = await ensureDefaultCollection();
+  const id = String(def._id);
+  return { id, configKey: getAutomationConfigKey(id, true) };
+}
+
+async function loadDefaultBrandVoice(collectionId?: string | null): Promise<{
   id?: string;
   context?: BrandVoiceContext;
   defaultLanguage: ContentLanguage;
   defaultPlatform: SocialPlatform;
 }> {
+  const scope = collectionId && collectionId !== "default" ? { collectionId } : {};
   const voice =
-    (await BrandVoice.findOne({ isDefault: true }).lean()) ||
-    (await BrandVoice.findOne().sort({ createdAt: 1 }).lean());
+    (await BrandVoice.findOne({ ...scope, isDefault: true }).lean()) ||
+    (await BrandVoice.findOne(scope).sort({ createdAt: 1 }).lean());
 
   if (!voice) {
     return {
@@ -204,9 +229,9 @@ async function loadDefaultBrandVoice(): Promise<{
   };
 }
 
-async function isStopRequested(): Promise<boolean> {
+async function isStopRequested(configKey = "default"): Promise<boolean> {
   try {
-    const doc = await AutomationConfig.findOne({ key: "default" })
+    const doc = await AutomationConfig.findOne({ key: configKey })
       .select("stopRequested")
       .lean();
     return Boolean(doc?.stopRequested);
@@ -218,13 +243,16 @@ async function isStopRequested(): Promise<boolean> {
 async function reportLiveProgress(
   stage: LiveAutomationStage,
   progress: number,
-  message: string
+  message: string,
+  configKey = "default",
+  collectionId?: string
 ) {
   try {
     await AutomationConfig.findOneAndUpdate(
-      { key: "default" },
+      { key: configKey },
       {
         $set: {
+          ...(collectionId && collectionId !== "default" ? { collectionId } : {}),
           liveStage: stage,
           liveProgress: progress,
           liveMessage: message,
@@ -238,6 +266,8 @@ async function reportLiveProgress(
 }
 
 export async function rewriteAndQueueAnalyzedPost(params: {
+  collectionId?: string;
+  configKey?: string;
   analyzedDocId: string;
   originalText: string;
   analysis: AgentAnalysisDTO;
@@ -251,7 +281,11 @@ export async function rewriteAndQueueAnalyzedPost(params: {
   freshRotationNote?: string;
   addLog: (level: "info" | "warn" | "error", message: string) => void;
 }): Promise<{ generatedPostId: string; autoPublished: boolean }> {
-  const voiceInfo = await loadDefaultBrandVoice();
+  const effective = params.collectionId && params.configKey
+    ? { id: params.collectionId, configKey: params.configKey }
+    : await resolveEffectiveCollection(params.collectionId);
+
+  const voiceInfo = await loadDefaultBrandVoice(effective.id);
   const selectedLanguage = params.targetLanguage || voiceInfo.defaultLanguage;
   const selectedTone = params.targetTone || "Sharp & Conversational";
   const imageStyle: ImageStyle = "Editorial Photography";
@@ -261,11 +295,14 @@ export async function rewriteAndQueueAnalyzedPost(params: {
   await reportLiveProgress(
     "rewriting",
     58,
-    `Stage 3/5: Rewriting "${params.analysis.coreTopic}" in ${selectedLanguage}...`
+    `Stage 3/5: Rewriting "${params.analysis.coreTopic}" in ${selectedLanguage}...`,
+    effective.configKey,
+    effective.id
   );
 
   // Stage 3: Unique Rewrite (gemini-4-hydrogen with fallback)
   let generated = await generateHumanPost({
+    collectionId: effective.id,
     mode: "repurpose",
     inputRaw: params.originalText,
     platform: params.targetPlatform,
@@ -289,7 +326,9 @@ export async function rewriteAndQueueAnalyzedPost(params: {
     await reportLiveProgress(
       "rewriting",
       70,
-      `Stage 3/5: Polishing ${selectedLanguage} hook & Facebook comment trigger...`
+      `Stage 3/5: Polishing ${selectedLanguage} hook & Facebook comment trigger...`,
+      effective.configKey,
+      effective.id
     );
     generated = await polishPostForMaxInteraction({
       draft: generated,
@@ -314,7 +353,9 @@ export async function rewriteAndQueueAnalyzedPost(params: {
     72,
     wantReels
       ? "Stage 4/6: Generating 5 distinct Cloudflare 9:16 scene visuals..."
-      : "Stage 4/5: Rendering scroll-stopping feed visual..."
+      : "Stage 4/5: Rendering scroll-stopping feed visual...",
+    effective.configKey,
+    effective.id
   );
   let imageUrl = "";
   let imageModelUsed: string = AI_MODELS.imageDefault;
@@ -363,7 +404,9 @@ export async function rewriteAndQueueAnalyzedPost(params: {
       await reportLiveProgress(
         "audio",
         84,
-        `Stage 5/6: Synthesizing ${selectedLanguage} audio & rendering FFmpeg 9:16 MP4 Reel...`
+        `Stage 5/6: Synthesizing ${selectedLanguage} audio & rendering FFmpeg 9:16 MP4 Reel...`,
+        effective.configKey,
+        effective.id
       );
       const mp4 = await renderReelMp4WithFfmpeg({
         scenes: resolvedVideoScenes,
@@ -376,7 +419,9 @@ export async function rewriteAndQueueAnalyzedPost(params: {
           void reportLiveProgress(
             "audio",
             Math.min(93, 84 + Math.round(pct * 0.09)),
-            `Stage 5/6: ${msg}`
+            `Stage 5/6: ${msg}`,
+            effective.configKey,
+            effective.id
           );
         },
       });
@@ -394,6 +439,7 @@ export async function rewriteAndQueueAnalyzedPost(params: {
   }
 
   const savedPost = await GeneratedPost.create({
+    collectionId: effective.id,
     origin: "agent",
     sourcePostId: params.analyzedDocId,
     brandVoiceId: voiceInfo.id ?? null,
@@ -446,7 +492,9 @@ export async function rewriteAndQueueAnalyzedPost(params: {
       95,
       videoUrl
         ? `Stage 6/6: Auto-posting 9:16 MP4 Reel to ${platLabels}...`
-        : `Stage 5/5: Auto-posting to ${platLabels}...`
+        : `Stage 5/5: Auto-posting to ${platLabels}...`,
+      effective.configKey,
+      effective.id
     );
 
     try {
@@ -528,6 +576,7 @@ export async function rewriteExistingAnalyzedPost(
       });
 
   const { generatedPostId } = await rewriteAndQueueAnalyzedPost({
+    collectionId: analyzed.collectionId ? String(analyzed.collectionId) : undefined,
     analyzedDocId: String(analyzed._id),
     originalText: analyzed.originalText,
     analysis,
@@ -540,6 +589,8 @@ export async function rewriteExistingAnalyzedPost(
 }
 
 export async function runAgentPipeline(options: {
+  collectionId?: string;
+  configKey?: string;
   triggerType: "manual" | "cron";
   sourceId?: string;
   onlyDueSources?: boolean;
@@ -565,12 +616,17 @@ export async function runAgentPipeline(options: {
     );
   }
 
+  const effective = options.collectionId && options.configKey
+    ? { id: options.collectionId, configKey: options.configKey }
+    : await resolveEffectiveCollection(options.collectionId);
+
   const entries: IAgentRunLogEntry[] = [];
   const addLog = (level: "info" | "warn" | "error", message: string) => {
     entries.push({ timestamp: new Date(), level, message });
   };
 
   const runLog = await AgentRunLog.create({
+    collectionId: effective.id,
     triggerType: options.triggerType,
     status: "running",
     sourcesScanned: 0,
@@ -621,11 +677,13 @@ export async function runAgentPipeline(options: {
       addLog("info", `Running full pipeline on ${resolvedPlatform} post.`);
 
       let source = await TrackedSource.findOne({
+        collectionId: effective.id,
         platform: resolvedPlatform,
         handle: "manual-paste-inbox",
       });
       if (!source) {
         source = await TrackedSource.create({
+          collectionId: effective.id,
           name: resolvedSourceName,
           platform: resolvedPlatform,
           profileUrl: resolvedUrl || "https://postlok.local/paste",
@@ -655,6 +713,7 @@ export async function runAgentPipeline(options: {
 
       const isNoise = analysis.isNoiseOrAd;
       const analyzedDoc = await AnalyzedSourcePost.create({
+        collectionId: effective.id,
         sourceId: source._id,
         platform: resolvedPlatform,
         externalPostId,
@@ -676,6 +735,8 @@ export async function runAgentPipeline(options: {
         addLog("warn", "Post flagged as ad/noise during Stage 2 triage.");
       } else {
         const res = await rewriteAndQueueAnalyzedPost({
+          collectionId: effective.id,
+          configKey: effective.configKey,
           analyzedDocId: String(analyzedDoc._id),
           originalText: analyzedDoc.originalText,
           analysis,
@@ -705,8 +766,8 @@ export async function runAgentPipeline(options: {
     } else {
       // Mode B: Watchlist scanning
       const query: Record<string, unknown> = options.sourceId
-        ? { _id: options.sourceId }
-        : { isActive: true };
+        ? { _id: options.sourceId, collectionId: effective.id }
+        : { isActive: true, collectionId: effective.id };
 
       const candidates = await TrackedSource.find(query).sort({
         lastCheckedAt: 1,
@@ -727,7 +788,7 @@ export async function runAgentPipeline(options: {
       }
 
       for (const source of dueSources) {
-        if (await isStopRequested()) {
+        if (await isStopRequested(effective.configKey)) {
           addLog("warn", "Automation stopped by user.");
           break;
         }
@@ -736,7 +797,9 @@ export async function runAgentPipeline(options: {
         await reportLiveProgress(
           "fetching",
           15,
-          `Stage 1/5: Scanning "${source.name}" (${source.platform})...`
+          `Stage 1/5: Scanning "${source.name}" (${source.platform})...`,
+          effective.configKey,
+          effective.id
         );
 
         try {
@@ -754,7 +817,9 @@ export async function runAgentPipeline(options: {
           await reportLiveProgress(
             "analyzing",
             35,
-            `Stage 2/5: Analyzing posts from "${source.name}"...`
+            `Stage 2/5: Analyzing posts from "${source.name}"...`,
+            effective.configKey,
+            effective.id
           );
 
           let sourceAnalyzed = 0;
@@ -804,6 +869,7 @@ export async function runAgentPipeline(options: {
               analysis.worthinessScore < (source.minWorthinessScore ?? 70);
 
             const analyzedDoc = await AnalyzedSourcePost.create({
+              collectionId: effective.id,
               sourceId: source._id,
               platform: source.platform,
               externalPostId: item.externalPostId,
@@ -942,7 +1008,7 @@ export async function runAgentPipeline(options: {
           );
 
           for (const candidate of selectedCandidates) {
-            if (await isStopRequested()) {
+            if (await isStopRequested(effective.configKey)) {
               addLog("warn", "Automation stopped by user before rewriting next post.");
               break;
             }
@@ -951,6 +1017,8 @@ export async function runAgentPipeline(options: {
               candidate.shouldPublish
             );
             const res = await rewriteAndQueueAnalyzedPost({
+              collectionId: effective.id,
+              configKey: effective.configKey,
               analyzedDocId: candidate.analyzedDocId,
               originalText: candidate.originalText,
               analysis: candidate.analysis,
@@ -997,7 +1065,9 @@ export async function runAgentPipeline(options: {
     await reportLiveProgress(
       finalStatus === "failed" ? "failed" : "completed",
       100,
-      `Done: ${postsGenerated} rewritten, ${postsAutoPublished} auto-posted.`
+      `Done: ${postsGenerated} rewritten, ${postsAutoPublished} auto-posted.`,
+      effective.configKey,
+      effective.id
     );
 
     const updatedLog = await AgentRunLog.findByIdAndUpdate(
@@ -1019,7 +1089,13 @@ export async function runAgentPipeline(options: {
   } catch (fatalErr) {
     const msg = fatalErr instanceof Error ? fatalErr.message : "Fatal pipeline error";
     addLog("error", msg);
-    await reportLiveProgress("failed", 100, `Error: ${msg}`);
+    await reportLiveProgress(
+      "failed",
+      100,
+      `Error: ${msg}`,
+      effective.configKey,
+      effective.id
+    );
     const failedLog = await AgentRunLog.findByIdAndUpdate(
       runLog._id,
       {

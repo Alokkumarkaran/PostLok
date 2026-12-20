@@ -5,13 +5,16 @@ import dotenv from "dotenv";
 import express from "express";
 import mongoose from "mongoose";
 import { getGeneratedDir, resolveBackendRoot } from "./config/paths";
+import { attachCollection } from "./middleware/collectionMiddleware";
 import { requireAuth } from "./middleware/authMiddleware";
 import { agentRouter } from "./routes/agent.routes";
 import { analyticsRouter } from "./routes/analytics.routes";
 import { authRouter } from "./routes/auth.routes";
+import { collectionsRouter } from "./routes/collections.routes";
 import { cronRouter } from "./routes/cron.routes";
 import { healthRouter } from "./routes/health.routes";
 import { studioRouter } from "./routes/studio.routes";
+import { uploadRouter } from "./routes/upload.routes";
 import { vaultRouter } from "./routes/vault.routes";
 import { voicesRouter } from "./routes/voices.routes";
 import {
@@ -57,7 +60,7 @@ app.use(
       callback(new Error(`Origin ${origin} not allowed by CORS`));
     },
     credentials: true,
-    allowedHeaders: ["Content-Type", "Authorization", "x-cron-secret"],
+    allowedHeaders: ["Content-Type", "Authorization", "x-cron-secret", "x-collection-id"],
     methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
   })
 );
@@ -89,11 +92,13 @@ app.get("/", (_req, res) => {
 
 app.use("/api/auth", authRouter);
 app.use("/api/health", healthRouter);
-app.use("/api/studio", requireAuth, studioRouter);
-app.use("/api/agent", requireAuth, agentRouter);
-app.use("/api/vault", requireAuth, vaultRouter);
-app.use("/api/voices", requireAuth, voicesRouter);
-app.use("/api/analytics", requireAuth, analyticsRouter);
+app.use("/api/collections", requireAuth, collectionsRouter);
+app.use("/api/studio", requireAuth, attachCollection, studioRouter);
+app.use("/api/upload", requireAuth, attachCollection, uploadRouter);
+app.use("/api/agent", requireAuth, attachCollection, agentRouter);
+app.use("/api/vault", requireAuth, attachCollection, vaultRouter);
+app.use("/api/voices", requireAuth, attachCollection, voicesRouter);
+app.use("/api/analytics", requireAuth, attachCollection, analyticsRouter);
 app.use("/api/cron", cronRouter);
 
 app.use(

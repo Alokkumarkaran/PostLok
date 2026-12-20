@@ -13,6 +13,7 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
+import { ActiveCollectionBadge } from "@frontend/components/collections/ActiveCollectionBadge";
 import { useToast } from "@frontend/components/layout/ToastProvider";
 import { ComparisonModal } from "@frontend/components/vault/ComparisonModal";
 import { apiFetch, mediaUrl } from "@frontend/lib/apiClient";
@@ -150,9 +151,10 @@ export default function VaultPage() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
+          <h1 className="flex flex-wrap items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
             <Archive className="h-5 w-5 shrink-0 text-indigo-400" />
             Content Vault &amp; Publishing Queue
+            <ActiveCollectionBadge />
           </h1>
           <p className="text-xs text-[var(--text-secondary)] sm:text-sm">
             Review manual and autonomous agent posts, compare source insights, and publish or schedule to Facebook.

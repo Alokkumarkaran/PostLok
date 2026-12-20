@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
+import type { ScopedRequest } from "../middleware/collectionMiddleware";
 import { AgentRunLog } from "../models/AgentRunLog";
 import { AnalyzedSourcePost } from "../models/AnalyzedSourcePost";
 import { GeneratedPost } from "../models/GeneratedPost";
@@ -10,7 +11,7 @@ export const analyticsRouter = Router();
 
 analyticsRouter.get(
   "/",
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     if (!isMongoConfigured()) {
       return res.json({
         dbConfigured: false,
@@ -39,12 +40,13 @@ analyticsRouter.get(
     }
 
     await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
     const [generatedPosts, analyzedPosts, sources, runLogs] = await Promise.all([
-      GeneratedPost.find({}).sort({ createdAt: -1 }).limit(120).lean(),
-      AnalyzedSourcePost.find({}).sort({ createdAt: -1 }).limit(150).lean(),
-      TrackedSource.find({}).lean(),
-      AgentRunLog.find({}).sort({ startedAt: -1 }).limit(30).lean(),
+      GeneratedPost.find(scope).sort({ createdAt: -1 }).limit(120).lean(),
+      AnalyzedSourcePost.find(scope).sort({ createdAt: -1 }).limit(150).lean(),
+      TrackedSource.find(scope).lean(),
+      AgentRunLog.find(scope).sort({ startedAt: -1 }).limit(30).lean(),
     ]);
 
     const totalGenerated = generatedPosts.length;

@@ -433,6 +433,7 @@ ${params.historyGuardBlock}`;
 }
 
 export async function generateHumanPost(params: {
+  collectionId?: string | null;
   mode: "idea" | "repurpose";
   inputRaw: string;
   platform: SocialPlatform;
@@ -446,7 +447,7 @@ export async function generateHumanPost(params: {
   aspectRatio: AspectRatio;
   recommendedAngle?: string;
 }): Promise<GeneratedPostPayload> {
-  const recentHistory = await fetchRecentPostHistory(8);
+  const recentHistory = await fetchRecentPostHistory(8, params.collectionId);
   const selectedFramework = pickFramework(params.framework, recentHistory);
   const historyGuardBlock = buildHistoryGuardPromptBlock(recentHistory);
 

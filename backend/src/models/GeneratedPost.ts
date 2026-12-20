@@ -15,6 +15,7 @@ import type {
 } from "../shared/types";
 
 export interface IGeneratedPost extends Document {
+  collectionId?: Types.ObjectId | null;
   origin: PostOrigin;
   sourcePostId?: Types.ObjectId | null;
   brandVoiceId?: Types.ObjectId | null;
@@ -67,6 +68,12 @@ export interface IGeneratedPost extends Document {
 
 const GeneratedPostSchema = new Schema<IGeneratedPost>(
   {
+    collectionId: {
+      type: Schema.Types.ObjectId,
+      ref: "AccountCollection",
+      default: null,
+      index: true,
+    },
     origin: {
       type: String,
       enum: ["manual", "agent"],
@@ -178,6 +185,8 @@ const GeneratedPostSchema = new Schema<IGeneratedPost>(
   { timestamps: true }
 );
 
+GeneratedPostSchema.index({ collectionId: 1, createdAt: -1 });
+GeneratedPostSchema.index({ collectionId: 1, origin: 1, status: 1, platform: 1, createdAt: -1 });
 GeneratedPostSchema.index({ createdAt: -1 });
 GeneratedPostSchema.index({ origin: 1, status: 1, platform: 1, createdAt: -1 });
 GeneratedPostSchema.index({ isFavorite: 1, createdAt: -1 });

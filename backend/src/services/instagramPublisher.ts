@@ -57,17 +57,32 @@ export function isInstagramMediaPublicUrlReady(): boolean {
   return /^https:\/\//i.test(origin);
 }
 
-export function isInstagramConfigured(): {
+export interface InstagramCredentials {
+  accountId?: string;
+  accessToken?: string;
+  fbPageId?: string;
+  fbAccessToken?: string;
+}
+
+export function isInstagramConfigured(creds?: InstagramCredentials): {
   configured: boolean;
   accountIdPresent: boolean;
   tokenPresent: boolean;
   viaLinkedFacebookPage: boolean;
   mediaPublicUrlReady: boolean;
 } {
-  const igId = process.env.INSTAGRAM_ACCOUNT_ID?.trim();
-  const igToken = process.env.INSTAGRAM_ACCESS_TOKEN?.trim();
-  const fbPageId = process.env.FACEBOOK_PAGE_ID?.trim();
-  const fbToken = process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim();
+  const igId = creds
+    ? creds.accountId?.trim()
+    : process.env.INSTAGRAM_ACCOUNT_ID?.trim();
+  const igToken = creds
+    ? creds.accessToken?.trim()
+    : process.env.INSTAGRAM_ACCESS_TOKEN?.trim();
+  const fbPageId = creds
+    ? creds.fbPageId?.trim()
+    : process.env.FACEBOOK_PAGE_ID?.trim();
+  const fbToken = creds
+    ? creds.fbAccessToken?.trim()
+    : process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim();
 
   const explicitConfigured = Boolean(igId && (igToken || fbToken));
   const viaLinkedFacebookPage = !igId && Boolean(fbPageId && fbToken);
@@ -87,16 +102,24 @@ interface GraphError {
   error_subcode?: number;
 }
 
-async function resolveInstagramCredentials(): Promise<{
+async function resolveInstagramCredentials(creds?: InstagramCredentials): Promise<{
   igAccountId: string;
   accessToken: string;
   username?: string;
   name?: string;
 }> {
-  const explicitIgId = process.env.INSTAGRAM_ACCOUNT_ID?.trim();
-  const explicitToken = process.env.INSTAGRAM_ACCESS_TOKEN?.trim();
-  const fbPageId = process.env.FACEBOOK_PAGE_ID?.trim();
-  const fbRawToken = process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim();
+  const explicitIgId = creds
+    ? creds.accountId?.trim()
+    : process.env.INSTAGRAM_ACCOUNT_ID?.trim();
+  const explicitToken = creds
+    ? creds.accessToken?.trim()
+    : process.env.INSTAGRAM_ACCESS_TOKEN?.trim();
+  const fbPageId = creds
+    ? creds.fbPageId?.trim()
+    : process.env.FACEBOOK_PAGE_ID?.trim();
+  const fbRawToken = creds
+    ? creds.fbAccessToken?.trim()
+    : process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim();
 
   let accessToken = explicitToken || "";
 
@@ -184,25 +207,28 @@ async function resolveInstagramCredentials(): Promise<{
   };
 }
 
-export async function verifyInstagramConnection(): Promise<InstagramDiagnosticResult> {
-  const cfg = isInstagramConfigured();
+export async function verifyInstagramConnection(
+  creds?: InstagramCredentials
+): Promise<InstagramDiagnosticResult> {
+  const cfg = isInstagramConfigured(creds);
   if (!cfg.configured) {
     return {
       ok: false,
-      message:
-        "Set INSTAGRAM_ACCOUNT_ID + INSTAGRAM_ACCESS_TOKEN, or link an Instagram Professional account to your FACEBOOK_PAGE_ID.",
+      message: creds
+        ? "Connect Instagram Account ID + Token (or link an Instagram Professional account to this collection's Facebook Page)."
+        : "Set INSTAGRAM_ACCOUNT_ID + INSTAGRAM_ACCESS_TOKEN, or link an Instagram Professional account to your FACEBOOK_PAGE_ID.",
     };
   }
   try {
-    const creds = await resolveInstagramCredentials();
+    const resolved = await resolveInstagramCredentials(creds);
     return {
       ok: true,
-      igAccountId: creds.igAccountId,
-      username: creds.username,
-      name: creds.name,
-      message: creds.username
-        ? `Connected to Instagram @${creds.username} (${creds.igAccountId}).`
-        : `Connected to Instagram Account ${creds.igAccountId}.`,
+      igAccountId: resolved.igAccountId,
+      username: resolved.username,
+      name: resolved.name,
+      message: resolved.username
+        ? `Connected to Instagram @${resolved.username} (${resolved.igAccountId}).`
+        : `Connected to Instagram Account ${resolved.igAccountId}.`,
     };
   } catch (err) {
     return {
@@ -289,9 +315,12 @@ async function fetchMediaPermalink(
 export async function publishPhotoToInstagram(params: {
   imageUrl: string;
   caption: string;
+  credentials?: InstagramCredentials;
 }): Promise<InstagramPublishResult> {
   const publicUrl = resolvePublicHttpsMediaUrl(params.imageUrl);
-  const { igAccountId, accessToken } = await resolveInstagramCredentials();
+  const { igAccountId, accessToken } = await resolveInstagramCredentials(
+    params.credentials
+  );
 
   const createBody = new URLSearchParams({
     image_url: publicUrl,
@@ -356,9 +385,12 @@ export async function publishPhotoToInstagram(params: {
 export async function publishReelToInstagram(params: {
   videoUrl: string;
   caption: string;
+  credentials?: InstagramCredentials;
 }): Promise<InstagramPublishResult> {
   const publicUrl = resolvePublicHttpsMediaUrl(params.videoUrl);
-  const { igAccountId, accessToken } = await resolveInstagramCredentials();
+  const { igAccountId, accessToken } = await resolveInstagramCredentials(
+    params.credentials
+  );
 
   const createBody = new URLSearchParams({
     media_type: "REELS",

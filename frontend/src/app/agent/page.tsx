@@ -25,6 +25,7 @@ import { AgentReelAssembler } from "@frontend/components/agent/AgentReelAssemble
 import { AgentRunLogs } from "@frontend/components/agent/AgentRunLogs";
 import { PasteTestModal } from "@frontend/components/agent/PasteTestModal";
 import { WatchlistManager } from "@frontend/components/agent/WatchlistManager";
+import { ActiveCollectionBadge } from "@frontend/components/collections/ActiveCollectionBadge";
 import { useToast } from "@frontend/components/layout/ToastProvider";
 import { PlatformPublishSelector } from "@frontend/components/shared/PlatformPublishSelector";
 import { apiFetch } from "@frontend/lib/apiClient";
@@ -569,6 +570,7 @@ export default function AgentPage() {
               <Bot className="h-5 w-5 shrink-0 text-indigo-400" />
               Automation Command Center
             </h1>
+            <ActiveCollectionBadge />
             {saveBadge !== "idle" ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400">
                 {saveBadge === "saving" ? (

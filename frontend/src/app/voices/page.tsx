@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Check, Edit3, Mic2, Plus, Star, Trash2, X } from "lucide-react";
+import { ActiveCollectionBadge } from "@frontend/components/collections/ActiveCollectionBadge";
 import { useToast } from "@frontend/components/layout/ToastProvider";
 import {
   LANGUAGES,
@@ -150,9 +151,10 @@ export default function VoicesPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
+          <h1 className="flex flex-wrap items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
             <Mic2 className="h-5 w-5 text-indigo-400" />
             Brand Voice Presets
+            <ActiveCollectionBadge />
           </h1>
           <p className="text-xs text-[var(--text-secondary)] sm:text-sm">
             Define audience personas, tone rules, and custom banned words applied across Studio and the Analysis Agent.

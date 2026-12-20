@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
+import type { ScopedRequest } from "../middleware/collectionMiddleware";
 import { BrandVoice } from "../models/BrandVoice";
 import { GeneratedPost } from "../models/GeneratedPost";
 import { analyzeRawPostWithGemini } from "../services/agentOrchestrator";
@@ -72,9 +73,11 @@ studioRouter.post(
   })
 );
 
-studioRouter.post("/generate", async (req, res) => {
+studioRouter.post("/generate", async (req: ScopedRequest, res) => {
   let activeJobId: string | undefined;
   try {
+    const collectionId = req.collectionId;
+    const scope = collectionId ? { collectionId } : {};
     const body = (req.body || {}) as Partial<StudioGenerateInput> & {
       jobId?: string;
     };
@@ -146,7 +149,10 @@ studioRouter.post("/generate", async (req, res) => {
     if (mongoReady) {
       await connectToDatabase();
       if (body.brandVoiceId) {
-        const found = await BrandVoice.findById(body.brandVoiceId).lean();
+        const found = await BrandVoice.findOne({
+          _id: body.brandVoiceId,
+          ...scope,
+        }).lean();
         if (found) {
           resolvedVoiceId = String(found._id);
           brandVoice = {
@@ -158,7 +164,10 @@ studioRouter.post("/generate", async (req, res) => {
           };
         }
       } else {
-        const defaultVoice = await BrandVoice.findOne({ isDefault: true }).lean();
+        const defaultVoice = await BrandVoice.findOne({
+          ...scope,
+          isDefault: true,
+        }).lean();
         if (defaultVoice) {
           resolvedVoiceId = String(defaultVoice._id);
           brandVoice = {
@@ -188,6 +197,7 @@ studioRouter.post("/generate", async (req, res) => {
     ).slice(0, 8);
 
     const generated = await generateHumanPost({
+      collectionId,
       mode: body.mode === "url" ? "repurpose" : body.mode || "idea",
       inputRaw: resolvedInputRaw,
       platform,
@@ -306,6 +316,7 @@ studioRouter.post("/generate", async (req, res) => {
 
     if (mongoReady) {
       const saved = await GeneratedPost.create({
+        ...(collectionId ? { collectionId } : {}),
         origin: "manual",
         brandVoiceId: resolvedVoiceId,
         inputRaw: resolvedInputRaw,
@@ -416,7 +427,7 @@ studioRouter.post("/generate", async (req, res) => {
 
 studioRouter.post(
   "/image",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const body = (req.body || {}) as {
       postId?: string;
       imagePrompt: string;
@@ -452,13 +463,17 @@ studioRouter.post(
       isMongoConfigured()
     ) {
       await connectToDatabase();
-      await GeneratedPost.findByIdAndUpdate(body.postId, {
-        imageUrl: result.imageUrl,
-        imagePrompt: body.imagePrompt.trim(),
-        imageStyle,
-        aspectRatio,
-        imageModelUsed: result.modelUsed,
-      });
+      const scope = req.collectionId ? { collectionId: req.collectionId } : {};
+      await GeneratedPost.findOneAndUpdate(
+        { _id: body.postId, ...scope },
+        {
+          imageUrl: result.imageUrl,
+          imagePrompt: body.imagePrompt.trim(),
+          imageStyle,
+          aspectRatio,
+          imageModelUsed: result.modelUsed,
+        }
+      );
     }
 
     return res.json(result);
@@ -467,7 +482,7 @@ studioRouter.post(
 
 studioRouter.post(
   "/refine",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const body = (req.body || {}) as {
       postId?: string;
       action: RefineAction;
@@ -503,13 +518,17 @@ studioRouter.post(
       isMongoConfigured()
     ) {
       await connectToDatabase();
-      await GeneratedPost.findByIdAndUpdate(body.postId, {
-        hookLine: refined.hookLine,
-        postBody: refined.postBody,
-        engagementCta: refined.engagementCta,
-        alternateHooks: refined.alternateHooks,
-        analytics: refined.analytics,
-      });
+      const scope = req.collectionId ? { collectionId: req.collectionId } : {};
+      await GeneratedPost.findOneAndUpdate(
+        { _id: body.postId, ...scope },
+        {
+          hookLine: refined.hookLine,
+          postBody: refined.postBody,
+          engagementCta: refined.engagementCta,
+          alternateHooks: refined.alternateHooks,
+          analytics: refined.analytics,
+        }
+      );
     }
 
     return res.json(refined);
@@ -541,7 +560,7 @@ studioRouter.post(
 
 studioRouter.post(
   "/video-plan",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const body = (req.body || {}) as {
       postId?: string;
       hookLine: string;
@@ -573,17 +592,21 @@ studioRouter.post(
       isMongoConfigured()
     ) {
       await connectToDatabase();
-      await GeneratedPost.findByIdAndUpdate(body.postId, {
-        videoPrompt: plan.videoPrompt,
-        videoMotionStyle: plan.videoMotionStyle,
-        videoHookOverlay: plan.videoHookOverlay,
-        videoCaptions: plan.videoCaptions,
-        videoAccentColor: plan.videoAccentColor,
-        videoDurationSec: plan.videoDurationSec,
-        narrationScript: plan.narrationScript,
-        audioMood: plan.audioMood,
-        videoScenes: plan.videoScenes,
-      });
+      const scope = req.collectionId ? { collectionId: req.collectionId } : {};
+      await GeneratedPost.findOneAndUpdate(
+        { _id: body.postId, ...scope },
+        {
+          videoPrompt: plan.videoPrompt,
+          videoMotionStyle: plan.videoMotionStyle,
+          videoHookOverlay: plan.videoHookOverlay,
+          videoCaptions: plan.videoCaptions,
+          videoAccentColor: plan.videoAccentColor,
+          videoDurationSec: plan.videoDurationSec,
+          narrationScript: plan.narrationScript,
+          audioMood: plan.audioMood,
+          videoScenes: plan.videoScenes,
+        }
+      );
     }
 
     return res.json({ videoPlan: plan });
@@ -592,7 +615,7 @@ studioRouter.post(
 
 studioRouter.post(
   "/video-render",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const body = (req.body || {}) as {
       postId?: string;
       scenes?: VideoSceneDTO[];
@@ -629,15 +652,19 @@ studioRouter.post(
       isMongoConfigured()
     ) {
       await connectToDatabase();
-      await GeneratedPost.findByIdAndUpdate(body.postId, {
-        videoUrl: result.videoUrl,
-        videoDurationSec: result.durationSec,
-        videoScenes: scenes,
-        ...(body.videoPrompt ? { videoPrompt: body.videoPrompt } : {}),
-        ...(body.motionStyle ? { videoMotionStyle: body.motionStyle } : {}),
-        ...(body.accentColor ? { videoAccentColor: body.accentColor } : {}),
-        ...(body.hookOverlay ? { videoHookOverlay: body.hookOverlay } : {}),
-      });
+      const scope = req.collectionId ? { collectionId: req.collectionId } : {};
+      await GeneratedPost.findOneAndUpdate(
+        { _id: body.postId, ...scope },
+        {
+          videoUrl: result.videoUrl,
+          videoDurationSec: result.durationSec,
+          videoScenes: scenes,
+          ...(body.videoPrompt ? { videoPrompt: body.videoPrompt } : {}),
+          ...(body.motionStyle ? { videoMotionStyle: body.motionStyle } : {}),
+          ...(body.accentColor ? { videoAccentColor: body.accentColor } : {}),
+          ...(body.hookOverlay ? { videoHookOverlay: body.hookOverlay } : {}),
+        }
+      );
     }
 
     return res.json(result);
@@ -646,7 +673,7 @@ studioRouter.post(
 
 studioRouter.post(
   "/video-scenes",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const body = (req.body || {}) as {
       postId?: string;
       hookLine: string;
@@ -752,7 +779,11 @@ studioRouter.post(
       if (leadImageUrl) {
         updatePatch.imageUrl = leadImageUrl;
       }
-      await GeneratedPost.findByIdAndUpdate(body.postId, updatePatch);
+      const scope = req.collectionId ? { collectionId: req.collectionId } : {};
+      await GeneratedPost.findOneAndUpdate(
+        { _id: body.postId, ...scope },
+        updatePatch
+      );
     }
 
     return res.json({

@@ -1,10 +1,11 @@
-import mongoose, { Schema, type Document, type Model } from "mongoose";
+import mongoose, { Schema, type Document, type Model, type Types } from "mongoose";
 import type {
   PublishTargetPlatform,
   WatchlistPlatform,
 } from "../shared/constants";
 
 export interface ITrackedSource extends Document {
+  collectionId?: Types.ObjectId | null;
   name: string;
   platform: WatchlistPlatform;
   profileUrl: string;
@@ -25,6 +26,12 @@ export interface ITrackedSource extends Document {
 
 const TrackedSourceSchema = new Schema<ITrackedSource>(
   {
+    collectionId: {
+      type: Schema.Types.ObjectId,
+      ref: "AccountCollection",
+      default: null,
+      index: true,
+    },
     name: { type: String, required: true, trim: true },
     platform: {
       type: String,
@@ -51,6 +58,8 @@ const TrackedSourceSchema = new Schema<ITrackedSource>(
   { timestamps: true }
 );
 
+TrackedSourceSchema.index({ collectionId: 1, isActive: 1, lastCheckedAt: 1 });
+TrackedSourceSchema.index({ collectionId: 1, platform: 1, handle: 1 });
 TrackedSourceSchema.index({ isActive: 1, lastCheckedAt: 1 });
 TrackedSourceSchema.index({ platform: 1, handle: 1 });
 

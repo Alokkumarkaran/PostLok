@@ -328,3 +328,90 @@ export interface AuthSessionResponse {
   authenticated: boolean;
   user: AuthUserDTO | null;
 }
+
+export interface CollectionPlatformStatusDTO {
+  facebook: {
+    configured: boolean;
+    source: "collection" | "env" | "none";
+    pageId: string;
+    hasToken: boolean;
+    tokenMasked: string;
+  };
+  instagram: {
+    configured: boolean;
+    source: "collection" | "env" | "linked" | "none";
+    accountId: string;
+    hasToken: boolean;
+    tokenMasked: string;
+    viaLinkedFacebookPage: boolean;
+    mediaPublicUrlReady: boolean;
+  };
+  youtube: {
+    configured: boolean;
+    source: "collection" | "env" | "none";
+    hasClientId: boolean;
+    clientIdMasked: string;
+    hasClientSecret: boolean;
+    hasRefreshToken: boolean;
+    privacyStatus: "public" | "unlisted" | "private";
+    categoryId: string;
+  };
+}
+
+export interface CollectionStatsDTO {
+  totalPosts: number;
+  readyPosts: number;
+  publishedPosts: number;
+  scheduledPosts: number;
+  sourcesCount: number;
+  activeSourcesCount: number;
+  voicesCount: number;
+  autoPilotEnabled: boolean;
+  autoPilotRunning: boolean;
+  autoPilotIntervalMinutes: number;
+  lastRunAt?: string | null;
+}
+
+export interface AccountCollectionDTO {
+  _id: string;
+  name: string;
+  slug: string;
+  handle: string;
+  description: string;
+  color: string;
+  isDefault: boolean;
+  useEnvFallback: boolean;
+  defaultLanguage: ContentLanguage;
+  defaultPlatform: SocialPlatform;
+  publishPlatforms: PublishTargetPlatform[];
+  platforms: CollectionPlatformStatusDTO;
+  stats: CollectionStatsDTO;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CollectionVerifyResultDTO {
+  facebook: {
+    configured: boolean;
+    ok: boolean;
+    pageId?: string;
+    pageName?: string;
+    tokenType?: "page" | "user" | "unknown";
+    message: string;
+  };
+  instagram: {
+    configured: boolean;
+    ok: boolean;
+    igAccountId?: string;
+    username?: string;
+    name?: string;
+    message: string;
+  };
+  youtube: {
+    configured: boolean;
+    ok: boolean;
+    channelId?: string;
+    channelTitle?: string;
+    message: string;
+  };
+}

@@ -1,4 +1,4 @@
-import { GoogleGenAI, type GenerateContentConfig } from "@google/genai";
+import { GoogleGenAI, type GenerateContentConfig, type Part } from "@google/genai";
 import { AI_MODELS } from "../shared/constants";
 
 export class GeminiNotConfiguredError extends Error {
@@ -137,4 +137,75 @@ export function getWriterModels() {
     primary: AI_MODELS.writerPrimary,
     fallback: AI_MODELS.writerFallback,
   };
+}
+
+/**
+ * Multimodal structured JSON helper for analyzing uploaded images and videos
+ * alongside user context using Gemini (`@google/genai`).
+ */
+export async function generateStructuredJsonMultimodal<T>(params: {
+  model: string;
+  fallbackModel?: string;
+  fallbackModels?: string[];
+  systemInstruction: string;
+  parts: Part[];
+  responseSchema?: GenerateContentConfig["responseSchema"];
+  temperature?: number;
+  maxOutputTokens?: number;
+}): Promise<{ data: T; modelUsed: string }> {
+  const ai = getGenAIClient();
+  const modelsToTry = Array.from(
+    new Set(
+      [
+        params.model,
+        params.fallbackModel,
+        ...(params.fallbackModels || []),
+        AI_MODELS.writerFallback,
+        AI_MODELS.triage,
+      ].filter((m): m is string => Boolean(m))
+    )
+  );
+
+  let lastError: unknown;
+
+  for (const model of modelsToTry) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: [{ role: "user", parts: params.parts }],
+          config: {
+            systemInstruction: params.systemInstruction,
+            temperature: params.temperature ?? 0.75,
+            responseMimeType: "application/json",
+            ...(params.maxOutputTokens
+              ? { maxOutputTokens: params.maxOutputTokens }
+              : {}),
+            ...(params.responseSchema
+              ? { responseSchema: params.responseSchema }
+              : {}),
+          },
+        });
+
+        const text = response.text;
+        if (!text) {
+          throw new Error(`Empty response from model ${model}`);
+        }
+
+        const data = extractJsonFromText<T>(text);
+        return { data, modelUsed: model };
+      } catch (err) {
+        lastError = err;
+        if (attempt === 0 && isTransientDemandError(err)) {
+          await sleep(1200);
+          continue;
+        }
+        break;
+      }
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Gemini multimodal analysis failed.");
 }

@@ -16,6 +16,8 @@ import {
   Send,
   Sparkles,
 } from "lucide-react";
+import { ActiveCollectionBadge } from "@frontend/components/collections/ActiveCollectionBadge";
+import { useCollections } from "@frontend/components/collections/CollectionProvider";
 import { useToast } from "@frontend/components/layout/ToastProvider";
 import { DwellAnalyticsPanel } from "@frontend/components/studio/DwellAnalyticsPanel";
 import { GenerationProgress } from "@frontend/components/studio/GenerationProgress";
@@ -61,6 +63,7 @@ function StudioWorkspaceInner() {
   const searchParams = useSearchParams();
   const postIdFromUrl = searchParams.get("postId");
   const { toast } = useToast();
+  const { activeCollection, refreshCollections } = useCollections();
 
   const [input, setInput] = useState<StudioGenerateInput>(DEFAULT_INPUT);
   const [customKeywordsText, setCustomKeywordsText] = useState("");
@@ -77,11 +80,11 @@ function StudioWorkspaceInner() {
   const [isPublishing, setIsPublishing] = useState(false);
   const [highlightedKeyword, setHighlightedKeyword] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [publishPlatforms, setPublishPlatforms] = useState<PublishTargetPlatform[]>([
-    "facebook",
-    "instagram",
-    "youtube",
-  ]);
+  const [publishPlatforms, setPublishPlatforms] = useState<PublishTargetPlatform[]>(
+    activeCollection?.publishPlatforms?.length
+      ? activeCollection.publishPlatforms
+      : ["facebook", "instagram", "youtube"]
+  );
   const [reelStatus, setReelStatus] = useState<ReelRenderStatus>({
     stage: "idle",
     progress: 0,
@@ -109,6 +112,19 @@ function StudioWorkspaceInner() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!activeCollection || postIdFromUrl) return;
+    setInput((prev) => ({
+      ...prev,
+      language: activeCollection.defaultLanguage || prev.language,
+      platform: activeCollection.defaultPlatform || prev.platform,
+    }));
+    if (activeCollection.publishPlatforms?.length) {
+      setPublishPlatforms(activeCollection.publishPlatforms);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCollection?._id]);
 
   useEffect(() => {
     if (!postIdFromUrl) return;
@@ -476,6 +492,7 @@ function StudioWorkspaceInner() {
       if (!res.ok) throw new Error(data.error || "Publish failed");
 
       setVaultCounts((c) => ({ ...c, posted: c.posted + 1 }));
+      void refreshCollections();
       const summary = summarizeOutcomes(data.outcomes);
       const anyFailed = data.outcomes?.some((o) => !o.ok);
       toast({
@@ -574,8 +591,9 @@ function StudioWorkspaceInner() {
       {/* Page Header + Dynamic Actions */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h1 className="font-display text-xl font-bold tracking-tight sm:text-2xl">
+          <h1 className="flex flex-wrap items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
             Content Studio
+            <ActiveCollectionBadge />
           </h1>
           <p className="text-xs text-[var(--text-secondary)] sm:text-sm">
             Human-written, high-dwell social posts with anti-repetition memory &amp; bespoke visuals.
@@ -817,7 +835,12 @@ function StudioWorkspaceInner() {
                 <div className="space-y-4">
                   <MobileFeedPreview
                     post={activePost}
-                    pageHandle={selectedVoice?.pageHandle || selectedVoice?.name}
+                    pageHandle={
+                      selectedVoice?.pageHandle ||
+                      selectedVoice?.name ||
+                      activeCollection?.handle ||
+                      activeCollection?.name
+                    }
                     highlightedKeyword={highlightedKeyword}
                   />
 

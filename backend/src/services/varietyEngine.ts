@@ -14,7 +14,8 @@ export interface RecentPostGuardItem {
  * repeats hooks, opening phrases, or structural frameworks back-to-back.
  */
 export async function fetchRecentPostHistory(
-  limit = 15
+  limit = 15,
+  collectionId?: string | null
 ): Promise<RecentPostGuardItem[]> {
   if (!isMongoConfigured()) {
     return [];
@@ -22,7 +23,9 @@ export async function fetchRecentPostHistory(
 
   try {
     await connectToDatabase();
-    const docs = await GeneratedPost.find({})
+    const filter =
+      collectionId && collectionId !== "default" ? { collectionId } : {};
+    const docs = await GeneratedPost.find(filter)
       .sort({ createdAt: -1 })
       .limit(limit)
       .select("hookLine frameworkUsed openingPattern")

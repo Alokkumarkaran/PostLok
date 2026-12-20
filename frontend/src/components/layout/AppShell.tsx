@@ -11,6 +11,8 @@ import {
   Bot,
   ChevronLeft,
   ChevronRight,
+  Layers,
+  LayoutDashboard,
   LogOut,
   Menu,
   Mic2,
@@ -19,6 +21,7 @@ import {
   Settings,
   Sparkles,
   Sun,
+  Upload,
   X,
   Zap,
 } from "lucide-react";
@@ -27,17 +30,33 @@ import {
   AuthLoadingScreen,
   AuthScreen,
 } from "@frontend/components/auth/AuthScreen";
+import { AccountCollectionSwitcher } from "@frontend/components/collections/AccountCollectionSwitcher";
+import { useCollections } from "@frontend/components/collections/CollectionProvider";
 import type { IntegrationHealth } from "@shared/types";
 import { apiFetch } from "@frontend/lib/apiClient";
 import { useTheme } from "./ThemeProvider";
 
 const NAV_ITEMS = [
   {
+    href: "/dashboard",
+    label: "Dashboard",
+    mobileLabel: "Home",
+    subtitle: "Live Overview & Stats",
+    icon: LayoutDashboard,
+  },
+  {
     href: "/studio",
     label: "Studio",
     mobileLabel: "Studio",
     subtitle: "Write & Render",
     icon: Sparkles,
+  },
+  {
+    href: "/upload",
+    label: "Upload Lab",
+    mobileLabel: "Upload",
+    subtitle: "AI Media Optimizer",
+    icon: Upload,
   },
   {
     href: "/agent",
@@ -61,6 +80,13 @@ const NAV_ITEMS = [
     icon: Archive,
   },
   {
+    href: "/collections",
+    label: "Accounts",
+    mobileLabel: "Accounts",
+    subtitle: "FB, IG & YT Combos",
+    icon: Layers,
+  },
+  {
     href: "/voices",
     label: "Brand Voices",
     mobileLabel: "Voices",
@@ -80,6 +106,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { status: authStatus, user, logout } = useAuth();
+  const { activeCollection, collections } = useCollections();
   const { theme, toggleTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -97,6 +124,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       router.replace("/studio");
     }
   }, [authStatus, pathname, router]);
+
+  const activeCollectionId = activeCollection?._id || "";
 
   useEffect(() => {
     if (authStatus !== "authenticated") {
@@ -128,7 +157,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     syncScheduler();
     const timer = setInterval(syncScheduler, 60_000);
     return () => clearInterval(timer);
-  }, [authStatus]);
+  }, [authStatus, activeCollectionId]);
 
   if (authStatus === "loading") {
     return <AuthLoadingScreen />;
@@ -363,9 +392,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span className="rounded-lg bg-[var(--bg-subtle)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)]">
                 {currentNav.label}
               </span>
-              <span className="truncate text-xs text-[var(--text-muted)]">
+              <span className="hidden truncate text-xs text-[var(--text-muted)] xl:inline">
                 {currentNav.subtitle}
               </span>
+            </div>
+
+            <div className="hidden h-5 w-px bg-[var(--border-subtle)] md:block" />
+
+            {/* Interactive Navbar Account Collection Switcher Dropdown */}
+            <div className="hidden md:block">
+              <AccountCollectionSwitcher />
             </div>
           </div>
 
@@ -382,19 +418,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : null}
 
             <Link
-              href="/settings"
+              href="/collections"
               className="hidden items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-indigo-500/40 sm:inline-flex"
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  health === null
-                    ? "bg-zinc-400"
-                    : coreReady
-                      ? "bg-emerald-500"
-                      : "bg-amber-500"
+                  activeCollection?.platforms.facebook.configured ||
+                  activeCollection?.platforms.instagram.configured ||
+                  activeCollection?.platforms.youtube.configured
+                    ? "bg-emerald-500"
+                    : "bg-amber-500"
                 }`}
               />
-              {health?.facebook.configured ? "FB Connected" : "FB Setup"}
+              {(() => {
+                const count = activeCollection
+                  ? [
+                      activeCollection.platforms.facebook.configured,
+                      activeCollection.platforms.instagram.configured,
+                      activeCollection.platforms.youtube.configured,
+                    ].filter(Boolean).length
+                  : 0;
+                return count > 0
+                  ? `${count}/3 Socials Ready`
+                  : `Connect (${collections.length})`;
+              })()}
             </Link>
 
             {pathname !== "/studio" ? (
@@ -441,9 +488,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {/* Main Workspace Content (generous bottom padding prevents mobile bottom-bar overlap) */}
+        {/* Main Workspace Content (re-keyed by activeCollection so switching gives 100% clean isolation) */}
         <main className="flex-1 pb-28 md:pb-10">
-          <div className="mx-auto w-full max-w-[1440px] px-3.5 py-4 sm:px-6 sm:py-6">
+          <div
+            key={activeCollectionId || "default"}
+            className="mx-auto w-full max-w-[1440px] px-3.5 py-4 sm:px-6 sm:py-6"
+          >
             {children}
           </div>
         </main>
@@ -484,6 +534,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 >
                   <X className="h-4 w-4" />
                 </button>
+              </div>
+
+              <div className="border-b border-[var(--border-subtle)] p-3">
+                <AccountCollectionSwitcher
+                  compact
+                  onSelect={() => setMobileDrawerOpen(false)}
+                />
               </div>
 
               <nav className="flex-1 space-y-1.5 overflow-y-auto p-3">

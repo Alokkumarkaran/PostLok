@@ -3,6 +3,7 @@ import type { WatchlistPlatform } from "../shared/constants";
 import type { PipelineStatus } from "../shared/types";
 
 export interface IAnalyzedSourcePost extends Document {
+  collectionId?: Types.ObjectId | null;
   sourceId: Types.ObjectId;
   platform: WatchlistPlatform;
   externalPostId: string;
@@ -34,6 +35,12 @@ export interface IAnalyzedSourcePost extends Document {
 
 const AnalyzedSourcePostSchema = new Schema<IAnalyzedSourcePost>(
   {
+    collectionId: {
+      type: Schema.Types.ObjectId,
+      ref: "AccountCollection",
+      default: null,
+      index: true,
+    },
     sourceId: {
       type: Schema.Types.ObjectId,
       ref: "TrackedSource",
@@ -85,6 +92,7 @@ AnalyzedSourcePostSchema.index(
   { sourceId: 1, externalPostId: 1 },
   { unique: true }
 );
+AnalyzedSourcePostSchema.index({ collectionId: 1, pipelineStatus: 1, createdAt: -1 });
 AnalyzedSourcePostSchema.index({ pipelineStatus: 1, createdAt: -1 });
 
 export const AnalyzedSourcePost: Model<IAnalyzedSourcePost> =

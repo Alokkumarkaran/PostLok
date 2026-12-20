@@ -14,6 +14,7 @@ import {
   Sparkles,
   UserCheck,
 } from "lucide-react";
+import { ActiveCollectionBadge } from "@frontend/components/collections/ActiveCollectionBadge";
 import { apiFetch } from "@frontend/lib/apiClient";
 
 interface AnalyticsPayload {
@@ -95,9 +96,10 @@ export default function AnalyticsPage() {
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
+          <h1 className="flex flex-wrap items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
             <BarChart3 className="h-5 w-5 shrink-0 text-indigo-400" />
             Post Analytics &amp; Performance Graphs
+            <ActiveCollectionBadge />
           </h1>
           <p className="text-xs text-[var(--text-secondary)] sm:text-sm">
             Visual breakdown of Hook Scores, Human Feel, Dwell Time, Hindi/English mix, and Facebook publishing funnel.

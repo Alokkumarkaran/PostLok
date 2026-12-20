@@ -26,8 +26,18 @@ export interface YouTubeDiagnosticResult {
   message: string;
 }
 
-export function getYouTubePrivacyStatus(): "public" | "unlisted" | "private" {
-  const raw = (process.env.YOUTUBE_PRIVACY_STATUS || "public")
+export interface YouTubeCredentials {
+  clientId?: string;
+  clientSecret?: string;
+  refreshToken?: string;
+  privacyStatus?: "public" | "unlisted" | "private";
+  categoryId?: string;
+}
+
+export function getYouTubePrivacyStatus(
+  override?: string
+): "public" | "unlisted" | "private" {
+  const raw = (override || process.env.YOUTUBE_PRIVACY_STATUS || "public")
     .trim()
     .toLowerCase();
   if (raw === "private" || raw === "unlisted" || raw === "public") {
@@ -36,34 +46,50 @@ export function getYouTubePrivacyStatus(): "public" | "unlisted" | "private" {
   return "public";
 }
 
-export function isYouTubeConfigured(): {
+export function isYouTubeConfigured(creds?: YouTubeCredentials): {
   configured: boolean;
   clientIdPresent: boolean;
   clientSecretPresent: boolean;
   refreshTokenPresent: boolean;
   privacyStatus: "public" | "unlisted" | "private";
 } {
-  const clientId = process.env.YOUTUBE_CLIENT_ID?.trim();
-  const clientSecret = process.env.YOUTUBE_CLIENT_SECRET?.trim();
-  const refreshToken = process.env.YOUTUBE_REFRESH_TOKEN?.trim();
+  const clientId = creds
+    ? creds.clientId?.trim()
+    : process.env.YOUTUBE_CLIENT_ID?.trim();
+  const clientSecret = creds
+    ? creds.clientSecret?.trim()
+    : process.env.YOUTUBE_CLIENT_SECRET?.trim();
+  const refreshToken = creds
+    ? creds.refreshToken?.trim()
+    : process.env.YOUTUBE_REFRESH_TOKEN?.trim();
 
   return {
     configured: Boolean(clientId && clientSecret && refreshToken),
     clientIdPresent: Boolean(clientId),
     clientSecretPresent: Boolean(clientSecret),
     refreshTokenPresent: Boolean(refreshToken),
-    privacyStatus: getYouTubePrivacyStatus(),
+    privacyStatus: creds?.privacyStatus
+      ? getYouTubePrivacyStatus(creds.privacyStatus)
+      : getYouTubePrivacyStatus(),
   };
 }
 
-async function getYouTubeAccessToken(): Promise<string> {
-  const clientId = process.env.YOUTUBE_CLIENT_ID?.trim();
-  const clientSecret = process.env.YOUTUBE_CLIENT_SECRET?.trim();
-  const refreshToken = process.env.YOUTUBE_REFRESH_TOKEN?.trim();
+async function getYouTubeAccessToken(creds?: YouTubeCredentials): Promise<string> {
+  const clientId = creds
+    ? creds.clientId?.trim()
+    : process.env.YOUTUBE_CLIENT_ID?.trim();
+  const clientSecret = creds
+    ? creds.clientSecret?.trim()
+    : process.env.YOUTUBE_CLIENT_SECRET?.trim();
+  const refreshToken = creds
+    ? creds.refreshToken?.trim()
+    : process.env.YOUTUBE_REFRESH_TOKEN?.trim();
 
   if (!clientId || !clientSecret || !refreshToken) {
     throw new YouTubePublishError(
-      "YouTube Data API v3 credentials missing. Set YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, and YOUTUBE_REFRESH_TOKEN in backend/.env.",
+      creds
+        ? "YouTube Data API v3 credentials missing for this account collection. Open Accounts -> Edit to connect YouTube."
+        : "YouTube Data API v3 credentials missing. Set YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, and YOUTUBE_REFRESH_TOKEN in backend/.env.",
       400
     );
   }
@@ -97,18 +123,21 @@ async function getYouTubeAccessToken(): Promise<string> {
   return data.access_token;
 }
 
-export async function verifyYouTubeConnection(): Promise<YouTubeDiagnosticResult> {
-  const cfg = isYouTubeConfigured();
+export async function verifyYouTubeConnection(
+  creds?: YouTubeCredentials
+): Promise<YouTubeDiagnosticResult> {
+  const cfg = isYouTubeConfigured(creds);
   if (!cfg.configured) {
     return {
       ok: false,
-      message:
-        "Set YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, and YOUTUBE_REFRESH_TOKEN in backend/.env for free YouTube Shorts uploads.",
+      message: creds
+        ? "Add YouTube Client ID, Client Secret, and Refresh Token in this collection's settings."
+        : "Set YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, and YOUTUBE_REFRESH_TOKEN in backend/.env for free YouTube Shorts uploads.",
     };
   }
 
   try {
-    const accessToken = await getYouTubeAccessToken();
+    const accessToken = await getYouTubeAccessToken(creds);
     const res = await fetch(
       `${YOUTUBE_API_BASE}/channels?part=snippet&mine=true`,
       {
@@ -160,11 +189,17 @@ export async function publishShortToYouTube(params: {
   tags?: string[];
   privacyStatus?: "public" | "unlisted" | "private";
   categoryId?: string;
+  credentials?: YouTubeCredentials;
 }): Promise<YouTubePublishResult> {
-  const accessToken = await getYouTubeAccessToken();
-  const privacyStatus = params.privacyStatus || getYouTubePrivacyStatus();
+  const accessToken = await getYouTubeAccessToken(params.credentials);
+  const privacyStatus =
+    params.privacyStatus ||
+    (params.credentials?.privacyStatus
+      ? getYouTubePrivacyStatus(params.credentials.privacyStatus)
+      : getYouTubePrivacyStatus());
   const categoryId =
     params.categoryId?.trim() ||
+    params.credentials?.categoryId?.trim() ||
     process.env.YOUTUBE_CATEGORY_ID?.trim() ||
     "22";
 

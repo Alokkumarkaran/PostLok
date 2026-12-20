@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
+import type { ScopedRequest } from "../middleware/collectionMiddleware";
 import { AgentRunLog } from "../models/AgentRunLog";
 import { AnalyzedSourcePost } from "../models/AnalyzedSourcePost";
 import { AutomationConfig } from "../models/AutomationConfig";
@@ -16,6 +17,7 @@ import {
   recordManualRunTimestamp,
   updateAutomationConfig,
 } from "../services/automationScheduler";
+import { getAutomationConfigKey } from "../services/collectionService";
 import type {
   ContentLanguage,
   PublishTargetPlatform,
@@ -73,7 +75,7 @@ function deriveSourceName(url: string): string {
 
 agentRouter.get(
   "/config",
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     if (!isMongoConfigured()) {
       return res.json({
         dbConfigured: false,
@@ -99,10 +101,10 @@ agentRouter.get(
     }
 
     ensureSchedulerRunning();
-    const dueResult = await checkAndRunDueAutomation().catch(() => ({
+    const dueResult = await checkAndRunDueAutomation(req.collectionId).catch(() => ({
       ran: false,
     }));
-    const config = await getOrCreateAutomationConfig();
+    const config = await getOrCreateAutomationConfig(req.collectionId);
 
     return res.json({
       dbConfigured: true,
@@ -114,7 +116,7 @@ agentRouter.get(
 
 agentRouter.patch(
   "/config",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const body = (req.body || {}) as {
       action?: "pause" | "resume" | "stop";
       isEnabled?: boolean;
@@ -128,19 +130,20 @@ agentRouter.patch(
       maxPostsPerRun?: number;
     };
 
-    const config = await updateAutomationConfig(body);
+    const config = await updateAutomationConfig(body, req.collectionId);
     return res.json({ config, saved: true });
   })
 );
 
 agentRouter.get(
   "/logs",
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     if (!isMongoConfigured()) {
       return res.json({ logs: [], dbConfigured: false });
     }
     await connectToDatabase();
-    const logs = await AgentRunLog.find({})
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
+    const logs = await AgentRunLog.find(scope)
       .sort({ startedAt: -1 })
       .limit(25)
       .lean();
@@ -150,7 +153,7 @@ agentRouter.get(
 
 agentRouter.get(
   "/posts",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     if (!isMongoConfigured()) {
       return res.json({ posts: [], dbConfigured: false });
     }
@@ -161,6 +164,7 @@ agentRouter.get(
       typeof req.query.sourceId === "string" ? req.query.sourceId : "";
 
     const query: Record<string, unknown> = {};
+    if (req.collectionId) query.collectionId = req.collectionId;
     if (status && status !== "all") query.pipelineStatus = status;
     if (sourceId && sourceId !== "all") query.sourceId = sourceId;
 
@@ -176,20 +180,22 @@ agentRouter.get(
 
 agentRouter.delete(
   "/posts",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
     const id = typeof req.query.id === "string" ? req.query.id : "";
     const demoOnly = req.query.demoOnly === "true";
 
     if (demoOnly) {
       const result = await AnalyzedSourcePost.deleteMany({
+        ...scope,
         externalPostId: { $regex: /^demo-/ },
       });
       return res.json({ deletedCount: result.deletedCount });
     }
 
     if (id) {
-      await AnalyzedSourcePost.findByIdAndDelete(id);
+      await AnalyzedSourcePost.findOneAndDelete({ _id: id, ...scope });
       return res.json({ deleted: true });
     }
 
@@ -199,16 +205,17 @@ agentRouter.delete(
 
 agentRouter.post(
   "/posts/:id/rewrite",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const id = req.params.id;
     await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
-    const doc = await AnalyzedSourcePost.findById(id).lean();
+    const doc = await AnalyzedSourcePost.findOne({ _id: id, ...scope }).lean();
     if (!doc) {
       return res.status(404).json({ error: "Analyzed post not found." });
     }
 
-    const config = await getOrCreateAutomationConfig();
+    const config = await getOrCreateAutomationConfig(req.collectionId);
     const targetPlatform = mapWatchlistToTargetPlatform(doc.platform, true);
 
     const analysis = doc.agentAnalysis
@@ -234,6 +241,8 @@ agentRouter.post(
         };
 
     const result = await rewriteAndQueueAnalyzedPost({
+      collectionId: req.collectionId,
+      configKey: config.key,
       analyzedDocId: String(doc._id),
       originalText: doc.originalText,
       analysis,
@@ -250,8 +259,13 @@ agentRouter.post(
   })
 );
 
-agentRouter.post("/run", async (req, res) => {
+agentRouter.post("/run", async (req: ScopedRequest, res) => {
   let acquiredManualLock = false;
+  const collectionId = req.collectionId;
+  const configKey =
+    collectionId && collectionId !== "default"
+      ? getAutomationConfigKey(collectionId, Boolean(req.isDefaultCollection))
+      : "default";
   try {
     const body = (req.body || {}) as {
       sourceId?: string;
@@ -283,17 +297,23 @@ agentRouter.post("/run", async (req, res) => {
     if (!body.pastedPost && isMongoConfigured()) {
       await connectToDatabase();
       const locked = await AutomationConfig.findOneAndUpdate(
-        { key: "default", isRunning: false },
-        { $set: { isRunning: true, stopRequested: false } },
+        { key: configKey, isRunning: false },
+        {
+          $set: {
+            isRunning: true,
+            stopRequested: false,
+            ...(collectionId && collectionId !== "default" ? { collectionId } : {}),
+          },
+        },
         { new: true }
       ).lean();
 
       if (!locked) {
-        const existing = await AutomationConfig.findOne({ key: "default" }).lean();
+        const existing = await AutomationConfig.findOne({ key: configKey }).lean();
         if (existing?.isRunning) {
           return res.status(409).json({
             error:
-              "An automation run is already in progress. Waiting for current post cycle to finish.",
+              "An automation run is already in progress for this account collection.",
           });
         }
       } else {
@@ -302,7 +322,7 @@ agentRouter.post("/run", async (req, res) => {
     }
 
     const savedCfg = isMongoConfigured()
-      ? await getOrCreateAutomationConfig().catch(() => null)
+      ? await getOrCreateAutomationConfig(collectionId).catch(() => null)
       : null;
     const effectivePlatforms = normalizePublishPlatforms(
       body.publishPlatforms ?? savedCfg?.publishPlatforms,
@@ -310,6 +330,8 @@ agentRouter.post("/run", async (req, res) => {
     );
 
     const log = await runAgentPipeline({
+      collectionId,
+      configKey,
       triggerType: "manual",
       sourceId: body.sourceId,
       highInteractionMode: body.highInteractionMode ?? true,
@@ -328,7 +350,8 @@ agentRouter.post("/run", async (req, res) => {
           log?.newPostsFound ?? 0
         } · Rewritten: ${log?.postsGenerated ?? 0} · Auto-Posted: ${
           log?.postsAutoPublished ?? 0
-        }`
+        }`,
+        collectionId
       ).catch(() => {});
     }
 
@@ -336,7 +359,7 @@ agentRouter.post("/run", async (req, res) => {
   } catch (err) {
     if (acquiredManualLock) {
       await AutomationConfig.findOneAndUpdate(
-        { key: "default" },
+        { key: configKey },
         { $set: { isRunning: false } }
       ).catch(() => {});
     }
@@ -346,12 +369,13 @@ agentRouter.post("/run", async (req, res) => {
 
 agentRouter.get(
   "/sources",
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     if (!isMongoConfigured()) {
       return res.json({ sources: [], dbConfigured: false });
     }
     await connectToDatabase();
-    const sources = await TrackedSource.find({})
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
+    const sources = await TrackedSource.find(scope)
       .sort({ createdAt: -1 })
       .lean();
     return res.json({ sources, dbConfigured: true });
@@ -360,8 +384,10 @@ agentRouter.get(
 
 agentRouter.post(
   "/sources",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     await connectToDatabase();
+    const collectionId = req.collectionId;
+    const scope = collectionId ? { collectionId } : {};
     const body = (req.body || {}) as {
       bulkUrls?: string[];
       name?: string;
@@ -392,6 +418,7 @@ agentRouter.post(
         const handle = extractHandle(normalizedUrl, name);
 
         const existing = await TrackedSource.findOne({
+          ...scope,
           profileUrl: normalizedUrl,
         }).lean();
         if (existing) {
@@ -400,6 +427,7 @@ agentRouter.post(
         }
 
         const doc = await TrackedSource.create({
+          ...(collectionId ? { collectionId } : {}),
           name,
           platform,
           profileUrl: normalizedUrl,
@@ -435,6 +463,7 @@ agentRouter.post(
       extractHandle(body.profileUrl.trim(), body.name);
 
     const created = await TrackedSource.create({
+      ...(collectionId ? { collectionId } : {}),
       name: body.name.trim(),
       platform,
       profileUrl: body.profileUrl.trim(),
@@ -466,9 +495,10 @@ agentRouter.post(
 
 agentRouter.patch(
   "/sources/:id",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const { id } = req.params;
     await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
     const body = (req.body || {}) as Record<string, unknown>;
     const allowedPatch: Record<string, unknown> = {};
@@ -511,9 +541,11 @@ agentRouter.patch(
       allowedPatch.handle = body.handle.trim().replace(/^@/, "");
     }
 
-    const updated = await TrackedSource.findByIdAndUpdate(id, allowedPatch, {
-      new: true,
-    }).lean();
+    const updated = await TrackedSource.findOneAndUpdate(
+      { _id: id, ...scope },
+      allowedPatch,
+      { new: true }
+    ).lean();
 
     if (!updated) {
       return res.status(404).json({ error: "Tracked source not found." });
@@ -525,16 +557,21 @@ agentRouter.patch(
 
 agentRouter.delete(
   "/sources/:id",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const { id } = req.params;
     await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
-    const deleted = await TrackedSource.findByIdAndDelete(id).lean();
+    const deleted = await TrackedSource.findOneAndDelete({
+      _id: id,
+      ...scope,
+    }).lean();
     if (!deleted) {
       return res.status(404).json({ error: "Tracked source not found." });
     }
 
     await AnalyzedSourcePost.deleteMany({
+      ...scope,
       sourceId: id,
       generatedPostId: null,
     }).catch(() => {});

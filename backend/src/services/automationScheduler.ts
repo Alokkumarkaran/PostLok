@@ -4,21 +4,28 @@ import type {
 } from "../shared/constants";
 import { isGeminiConfigured } from "../ai/genai";
 import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
+import { AccountCollection } from "../models/AccountCollection";
 import {
   AutomationConfig,
   type IAutomationConfig,
   type LiveAutomationStage,
 } from "../models/AutomationConfig";
 import { runAgentPipeline } from "./agentOrchestrator";
+import {
+  ensureDefaultCollection,
+  getAutomationConfigKey,
+  isValidObjectId,
+} from "./collectionService";
 import { normalizePublishPlatforms } from "./multiPlatformPublisher";
 
 declare global {
   var _postLokSchedulerTimer: ReturnType<typeof setInterval> | undefined;
-  var _postLokTickInFlight: boolean | undefined;
+  var _postLokTicksInFlight: Set<string> | undefined;
 }
 
 export interface AutomationConfigPlain {
   key: string;
+  collectionId?: string | null;
   isEnabled: boolean;
   intervalMinutes: number;
   targetLanguage: ContentLanguage;
@@ -37,17 +44,54 @@ export interface AutomationConfigPlain {
   lastRunSummary?: string;
 }
 
-export async function getOrCreateAutomationConfig(): Promise<AutomationConfigPlain> {
+async function resolveConfigIdentity(collectionId?: string | null): Promise<{
+  key: string;
+  collectionId: string;
+  isDefault: boolean;
+}> {
   await connectToDatabase();
+  if (collectionId && collectionId !== "default" && isValidObjectId(collectionId)) {
+    const col = await AccountCollection.findById(collectionId)
+      .select("_id isDefault")
+      .lean();
+    if (col) {
+      const id = String(col._id);
+      return {
+        key: getAutomationConfigKey(id, Boolean(col.isDefault)),
+        collectionId: id,
+        isDefault: Boolean(col.isDefault),
+      };
+    }
+  }
+  const def = await ensureDefaultCollection();
+  const defId = String(def._id);
+  return {
+    key: getAutomationConfigKey(defId, true),
+    collectionId: defId,
+    isDefault: true,
+  };
+}
+
+export async function getOrCreateAutomationConfig(
+  collectionId?: string | null
+): Promise<AutomationConfigPlain> {
+  const identity = await resolveConfigIdentity(collectionId);
   const doc = await AutomationConfig.findOneAndUpdate(
-    { key: "default" },
-    { $setOnInsert: { key: "default" } },
+    { key: identity.key },
+    {
+      $setOnInsert: {
+        key: identity.key,
+        collectionId: identity.collectionId,
+      },
+      ...(identity.isDefault ? { $set: { collectionId: identity.collectionId } } : {}),
+    },
     { upsert: true, new: true }
   ).lean();
 
   if (!doc) {
     return {
-      key: "default",
+      key: identity.key,
+      collectionId: identity.collectionId,
       isEnabled: false,
       intervalMinutes: 0,
       targetLanguage: "Hindi",
@@ -69,6 +113,7 @@ export async function getOrCreateAutomationConfig(): Promise<AutomationConfigPla
 
   return {
     ...(doc as unknown as AutomationConfigPlain),
+    collectionId: identity.collectionId,
     publishPlatforms: normalizePublishPlatforms(
       (doc as unknown as { publishPlatforms?: unknown }).publishPlatforms,
       ["facebook"]
@@ -81,26 +126,30 @@ export async function getOrCreateAutomationConfig(): Promise<AutomationConfigPla
   };
 }
 
-export async function updateAutomationConfig(patch: {
-  action?: "pause" | "resume" | "stop";
-  isEnabled?: boolean;
-  intervalMinutes?: number;
-  targetLanguage?: ContentLanguage;
-  targetTone?: string;
-  highInteractionMode?: boolean;
-  forceAutoPublish?: boolean;
-  publishPlatforms?: PublishTargetPlatform[];
-  autoGenerateReels?: boolean;
-  maxPostsPerRun?: number;
-}) {
-  await connectToDatabase();
-  const current = await getOrCreateAutomationConfig();
+export async function updateAutomationConfig(
+  patch: {
+    action?: "pause" | "resume" | "stop";
+    isEnabled?: boolean;
+    intervalMinutes?: number;
+    targetLanguage?: ContentLanguage;
+    targetTone?: string;
+    highInteractionMode?: boolean;
+    forceAutoPublish?: boolean;
+    publishPlatforms?: PublishTargetPlatform[];
+    autoGenerateReels?: boolean;
+    maxPostsPerRun?: number;
+  },
+  collectionId?: string | null
+) {
+  const identity = await resolveConfigIdentity(collectionId);
+  const current = await getOrCreateAutomationConfig(identity.collectionId);
 
   if (patch.action === "stop") {
     const stopped = await AutomationConfig.findOneAndUpdate(
-      { key: "default" },
+      { key: identity.key },
       {
         $set: {
+          collectionId: identity.collectionId,
           stopRequested: true,
           isEnabled: false,
           isRunning: false,
@@ -117,9 +166,10 @@ export async function updateAutomationConfig(patch: {
 
   if (patch.action === "pause") {
     const paused = await AutomationConfig.findOneAndUpdate(
-      { key: "default" },
+      { key: identity.key },
       {
         $set: {
+          collectionId: identity.collectionId,
           isEnabled: false,
           nextRunAt: null,
         },
@@ -132,9 +182,10 @@ export async function updateAutomationConfig(patch: {
   if (patch.action === "resume") {
     const mins = Math.max(1, current.intervalMinutes || 15);
     const resumed = await AutomationConfig.findOneAndUpdate(
-      { key: "default" },
+      { key: identity.key },
       {
         $set: {
+          collectionId: identity.collectionId,
           isEnabled: true,
           stopRequested: false,
           intervalMinutes: mins,
@@ -181,9 +232,10 @@ export async function updateAutomationConfig(patch: {
       : undefined;
 
   const updated = await AutomationConfig.findOneAndUpdate(
-    { key: "default" },
+    { key: identity.key },
     {
       ...dbPatch,
+      collectionId: identity.collectionId,
       ...(normalizedPlatforms ? { publishPlatforms: normalizedPlatforms } : {}),
       intervalMinutes: nextInterval,
       isEnabled,
@@ -197,10 +249,13 @@ export async function updateAutomationConfig(patch: {
   return updated;
 }
 
-export async function recordManualRunTimestamp(summary: string) {
+export async function recordManualRunTimestamp(
+  summary: string,
+  collectionId?: string | null
+) {
   if (!isMongoConfigured()) return;
-  await connectToDatabase();
-  const current = await getOrCreateAutomationConfig();
+  const identity = await resolveConfigIdentity(collectionId);
+  const current = await getOrCreateAutomationConfig(identity.collectionId);
   const now = new Date();
   const nextRunAt =
     current.isEnabled && current.intervalMinutes > 0
@@ -208,8 +263,9 @@ export async function recordManualRunTimestamp(summary: string) {
       : null;
 
   await AutomationConfig.findOneAndUpdate(
-    { key: "default" },
+    { key: identity.key },
     {
+      collectionId: identity.collectionId,
       lastRunAt: now,
       nextRunAt,
       lastRunSummary: summary,
@@ -218,33 +274,34 @@ export async function recordManualRunTimestamp(summary: string) {
   );
 }
 
-export async function checkAndRunDueAutomation(): Promise<{
-  ran: boolean;
-  summary?: string;
-}> {
-  if (global._postLokTickInFlight) {
-    return { ran: false };
+function getTicksSet(): Set<string> {
+  if (!global._postLokTicksInFlight) {
+    global._postLokTicksInFlight = new Set<string>();
   }
-  if (!isMongoConfigured() || !isGeminiConfigured()) {
-    return { ran: false };
-  }
+  return global._postLokTicksInFlight;
+}
 
-  global._postLokTickInFlight = true;
+async function checkAndRunSingleCollection(
+  collectionId: string,
+  configKey: string
+): Promise<{ ran: boolean; summary?: string }> {
+  const ticks = getTicksSet();
+  if (ticks.has(configKey)) {
+    return { ran: false };
+  }
+  ticks.add(configKey);
+
   try {
-    await connectToDatabase();
     const now = new Date();
-
-    // Reset stale lock if a prior run crashed > 15 minutes ago
     const staleBefore = new Date(now.getTime() - 15 * 60 * 1000);
     await AutomationConfig.updateMany(
-      { key: "default", isRunning: true, updatedAt: { $lt: staleBefore } },
+      { key: configKey, isRunning: true, updatedAt: { $lt: staleBefore } },
       { $set: { isRunning: false } }
     );
 
-    // Atomically acquire lock only if enabled and due
     const locked = (await AutomationConfig.findOneAndUpdate(
       {
-        key: "default",
+        key: configKey,
         isEnabled: true,
         intervalMinutes: { $gt: 0 },
         isRunning: false,
@@ -261,6 +318,8 @@ export async function checkAndRunDueAutomation(): Promise<{
     let summary = "Completed";
     try {
       const log = await runAgentPipeline({
+        collectionId,
+        configKey,
         triggerType: "cron",
         highInteractionMode: locked.highInteractionMode,
         maxPostsPerRun: locked.maxPostsPerRun,
@@ -284,7 +343,7 @@ export async function checkAndRunDueAutomation(): Promise<{
         finishedAt.getTime() + Math.max(1, locked.intervalMinutes) * 60 * 1000
       );
       await AutomationConfig.findOneAndUpdate(
-        { key: "default" },
+        { key: configKey },
         {
           isRunning: false,
           lastRunAt: finishedAt,
@@ -296,14 +355,55 @@ export async function checkAndRunDueAutomation(): Promise<{
 
     return { ran: true, summary };
   } finally {
-    global._postLokTickInFlight = false;
+    ticks.delete(configKey);
   }
 }
 
-/**
- * Starts a persistent background interval on the running server
- * so scheduled automation runs automatically without keeping /agent open.
- */
+export async function checkAndRunDueAutomation(
+  collectionId?: string | null
+): Promise<{
+  ran: boolean;
+  summary?: string;
+}> {
+  if (!isMongoConfigured() || !isGeminiConfigured()) {
+    return { ran: false };
+  }
+
+  await connectToDatabase();
+
+  if (collectionId) {
+    const identity = await resolveConfigIdentity(collectionId);
+    return checkAndRunSingleCollection(identity.collectionId, identity.key);
+  }
+
+  // Sweep all enabled account collections independently
+  const def = await ensureDefaultCollection();
+  const collections = await AccountCollection.find({})
+    .select("_id isDefault")
+    .lean();
+
+  let anyRan = false;
+  const summaries: string[] = [];
+
+  for (const col of collections) {
+    const id = String(col._id);
+    const key = getAutomationConfigKey(id, Boolean(col.isDefault || id === String(def._id)));
+    const result = await checkAndRunSingleCollection(id, key).catch(() => ({
+      ran: false,
+      summary: undefined,
+    }));
+    if (result.ran) {
+      anyRan = true;
+      if (result.summary) summaries.push(result.summary);
+    }
+  }
+
+  return {
+    ran: anyRan,
+    summary: summaries.length > 0 ? summaries.join(" | ") : undefined,
+  };
+}
+
 export function ensureSchedulerRunning() {
   if (global._postLokSchedulerTimer) return;
 

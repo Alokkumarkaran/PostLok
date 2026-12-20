@@ -17,10 +17,16 @@ export class FacebookPublishError extends Error {
   }
 }
 
+export interface FacebookCredentials {
+  pageId?: string;
+  pageAccessToken?: string;
+}
+
 export interface FacebookPublishParams {
   message: string;
   imageUrl?: string;
   scheduledFor?: Date | null;
+  credentials?: FacebookCredentials;
 }
 
 export interface FacebookPublishResult {
@@ -40,13 +46,15 @@ export interface FacebookDiagnosticResult {
   message: string;
 }
 
-export function isFacebookConfigured(): {
+export function isFacebookConfigured(creds?: FacebookCredentials): {
   configured: boolean;
   pageIdPresent: boolean;
   tokenPresent: boolean;
 } {
-  const pageId = process.env.FACEBOOK_PAGE_ID?.trim();
-  const token = process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim();
+  const pageId = creds ? creds.pageId?.trim() : process.env.FACEBOOK_PAGE_ID?.trim();
+  const token = creds
+    ? creds.pageAccessToken?.trim()
+    : process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim();
   return {
     configured: Boolean(pageId && token),
     pageIdPresent: Boolean(pageId),
@@ -207,9 +215,13 @@ export async function resolvePageTokenAndDiagnose(
   );
 }
 
-export async function verifyFacebookConnection(): Promise<FacebookDiagnosticResult> {
-  const pageId = process.env.FACEBOOK_PAGE_ID?.trim();
-  const rawToken = process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim();
+export async function verifyFacebookConnection(
+  creds?: FacebookCredentials
+): Promise<FacebookDiagnosticResult> {
+  const pageId = creds ? creds.pageId?.trim() : process.env.FACEBOOK_PAGE_ID?.trim();
+  const rawToken = creds
+    ? creds.pageAccessToken?.trim()
+    : process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim();
 
   if (!pageId || !rawToken) {
     return {
@@ -219,8 +231,9 @@ export async function verifyFacebookConnection(): Promise<FacebookDiagnosticResu
       grantedPermissions: [],
       missingPermissions: ["pages_read_engagement", "pages_manage_posts"],
       pageTasks: [],
-      message:
-        "Set FACEBOOK_PAGE_ID and FACEBOOK_PAGE_ACCESS_TOKEN in .env or .env.local.",
+      message: creds
+        ? "Add Facebook Page ID and Page Access Token in this collection's settings."
+        : "Set FACEBOOK_PAGE_ID and FACEBOOK_PAGE_ACCESS_TOKEN in .env or .env.local.",
     };
   }
 
@@ -260,12 +273,18 @@ function formatMetaPostError(error: GraphError | undefined, status: number): Fac
 export async function publishToFacebookPage(
   params: FacebookPublishParams
 ): Promise<FacebookPublishResult> {
-  const pageId = process.env.FACEBOOK_PAGE_ID?.trim();
-  const rawToken = process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim();
+  const pageId = params.credentials
+    ? params.credentials.pageId?.trim()
+    : process.env.FACEBOOK_PAGE_ID?.trim();
+  const rawToken = params.credentials
+    ? params.credentials.pageAccessToken?.trim()
+    : process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim();
 
   if (!pageId || !rawToken) {
     throw new FacebookPublishError(
-      "Meta Graph API credentials missing. Set FACEBOOK_PAGE_ID and FACEBOOK_PAGE_ACCESS_TOKEN in .env or .env.local.",
+      params.credentials
+        ? "Facebook Page credentials missing for this account collection. Open Accounts -> Edit to connect Facebook."
+        : "Meta Graph API credentials missing. Set FACEBOOK_PAGE_ID and FACEBOOK_PAGE_ACCESS_TOKEN in .env or .env.local.",
       400
     );
   }
@@ -410,13 +429,20 @@ export async function publishVideoToFacebookPage(params: {
   mimeType: string;
   description: string;
   title?: string;
+  credentials?: FacebookCredentials;
 }): Promise<FacebookPublishResult> {
-  const pageId = process.env.FACEBOOK_PAGE_ID?.trim();
-  const rawToken = process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim();
+  const pageId = params.credentials
+    ? params.credentials.pageId?.trim()
+    : process.env.FACEBOOK_PAGE_ID?.trim();
+  const rawToken = params.credentials
+    ? params.credentials.pageAccessToken?.trim()
+    : process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim();
 
   if (!pageId || !rawToken) {
     throw new FacebookPublishError(
-      "Meta Graph API credentials missing. Set FACEBOOK_PAGE_ID and FACEBOOK_PAGE_ACCESS_TOKEN in .env.",
+      params.credentials
+        ? "Facebook Page credentials missing for this account collection. Open Accounts -> Edit to connect Facebook."
+        : "Meta Graph API credentials missing. Set FACEBOOK_PAGE_ID and FACEBOOK_PAGE_ACCESS_TOKEN in .env.",
       400
     );
   }

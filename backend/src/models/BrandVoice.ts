@@ -1,7 +1,8 @@
-import mongoose, { Schema, type Document, type Model } from "mongoose";
+import mongoose, { Schema, type Document, type Model, type Types } from "mongoose";
 import type { ContentLanguage, SocialPlatform } from "../shared/constants";
 
 export interface IBrandVoice extends Document {
+  collectionId?: Types.ObjectId | null;
   name: string;
   pageHandle: string;
   targetAudience: string;
@@ -16,6 +17,12 @@ export interface IBrandVoice extends Document {
 
 const BrandVoiceSchema = new Schema<IBrandVoice>(
   {
+    collectionId: {
+      type: Schema.Types.ObjectId,
+      ref: "AccountCollection",
+      default: null,
+      index: true,
+    },
     name: { type: String, required: true, trim: true },
     pageHandle: { type: String, default: "", trim: true },
     targetAudience: { type: String, required: true, trim: true },
@@ -28,7 +35,7 @@ const BrandVoiceSchema = new Schema<IBrandVoice>(
     },
     defaultPlatform: {
       type: String,
-      enum: ["facebook", "instagram", "linkedin", "x"],
+      enum: ["facebook", "instagram", "youtube", "linkedin", "x"],
       default: "facebook",
     },
     isDefault: { type: Boolean, default: false, index: true },
@@ -36,6 +43,7 @@ const BrandVoiceSchema = new Schema<IBrandVoice>(
   { timestamps: true }
 );
 
+BrandVoiceSchema.index({ collectionId: 1, isDefault: -1, createdAt: -1 });
 BrandVoiceSchema.index({ name: 1 });
 
 export const BrandVoice: Model<IBrandVoice> =

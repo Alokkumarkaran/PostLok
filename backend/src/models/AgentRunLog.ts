@@ -1,4 +1,4 @@
-import mongoose, { Schema, type Document, type Model } from "mongoose";
+import mongoose, { Schema, type Document, type Model, type Types } from "mongoose";
 
 export interface IAgentRunLogEntry {
   timestamp: Date;
@@ -7,6 +7,7 @@ export interface IAgentRunLogEntry {
 }
 
 export interface IAgentRunLog extends Document {
+  collectionId?: Types.ObjectId | null;
   triggerType: "manual" | "cron";
   status: "running" | "completed" | "partial_error" | "failed";
   sourcesScanned: number;
@@ -20,6 +21,12 @@ export interface IAgentRunLog extends Document {
 }
 
 const AgentRunLogSchema = new Schema<IAgentRunLog>({
+  collectionId: {
+    type: Schema.Types.ObjectId,
+    ref: "AccountCollection",
+    default: null,
+    index: true,
+  },
   triggerType: {
     type: String,
     enum: ["manual", "cron"],
@@ -46,6 +53,7 @@ const AgentRunLogSchema = new Schema<IAgentRunLog>({
   completedAt: { type: Date, default: null },
 });
 
+AgentRunLogSchema.index({ collectionId: 1, startedAt: -1 });
 AgentRunLogSchema.index({ startedAt: -1 });
 
 export const AgentRunLog: Model<IAgentRunLog> =

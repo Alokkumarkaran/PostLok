@@ -1,11 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   Camera,
   CheckCircle2,
   Database,
+  Edit3,
+  Layers,
   Lock,
   LogOut,
   RefreshCw,
@@ -18,12 +21,14 @@ import {
   Webhook,
 } from "lucide-react";
 import { useAuth } from "@frontend/components/auth/AuthProvider";
+import { useCollections } from "@frontend/components/collections/CollectionProvider";
 import { useToast } from "@frontend/components/layout/ToastProvider";
 import type { IntegrationHealth } from "@shared/types";
 import { apiFetch } from "@frontend/lib/apiClient";
 
 export default function SettingsPage() {
   const { user, logout } = useAuth();
+  const { activeCollection, collections, openEditModal } = useCollections();
   const { toast } = useToast();
   const [health, setHealth] = useState<IntegrationHealth | null>(null);
   const [loading, setLoading] = useState(true);
@@ -125,6 +130,43 @@ export default function SettingsPage() {
           Re-check Connections
         </button>
       </div>
+
+      {/* Active Collection Quick Banner */}
+      {activeCollection ? (
+        <div className="flex flex-col gap-3 rounded-2xl border border-indigo-500/25 bg-indigo-500/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              className="h-3 w-3 shrink-0 rounded-full"
+              style={{ backgroundColor: activeCollection.color || "#6366f1" }}
+            />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                Showing social status for: {activeCollection.name}
+              </p>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Facebook, Instagram &amp; YouTube tokens are configured individually per account collection ({collections.length} total).
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openEditModal(activeCollection)}
+              className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 text-xs font-semibold text-white hover:bg-indigo-500"
+            >
+              <Edit3 className="h-3.5 w-3.5" />
+              Edit Collection APIs
+            </button>
+            <Link
+              href="/collections"
+              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold hover:border-indigo-500/40"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              All Accounts
+            </Link>
+          </div>
+        </div>
+      ) : null}
 
       {loading && !health ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
