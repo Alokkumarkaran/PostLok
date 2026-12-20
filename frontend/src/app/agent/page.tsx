@@ -26,10 +26,12 @@ import { AgentRunLogs } from "@frontend/components/agent/AgentRunLogs";
 import { PasteTestModal } from "@frontend/components/agent/PasteTestModal";
 import { WatchlistManager } from "@frontend/components/agent/WatchlistManager";
 import { useToast } from "@frontend/components/layout/ToastProvider";
+import { PlatformPublishSelector } from "@frontend/components/shared/PlatformPublishSelector";
 import { apiFetch } from "@frontend/lib/apiClient";
 import {
   LANGUAGES,
   type ContentLanguage,
+  type PublishTargetPlatform,
   type WatchlistPlatform,
 } from "@shared/constants";
 import type {
@@ -67,6 +69,7 @@ interface AutomationConfigState {
   targetTone: string;
   highInteractionMode: boolean;
   forceAutoPublish: boolean;
+  publishPlatforms: PublishTargetPlatform[];
   autoGenerateReels: boolean;
   maxPostsPerRun: number;
   isRunning: boolean;
@@ -85,6 +88,7 @@ const DEFAULT_CONFIG: AutomationConfigState = {
   targetTone: "Sharp & Conversational",
   highInteractionMode: true,
   forceAutoPublish: true,
+  publishPlatforms: ["facebook"],
   autoGenerateReels: true,
   maxPostsPerRun: 2,
   isRunning: false,
@@ -216,6 +220,7 @@ export default function AgentPage() {
           | "targetTone"
           | "highInteractionMode"
           | "forceAutoPublish"
+          | "publishPlatforms"
           | "autoGenerateReels"
           | "maxPostsPerRun"
         >
@@ -325,6 +330,7 @@ export default function AgentPage() {
             highInteractionMode: config.highInteractionMode,
             maxPostsPerRun: config.maxPostsPerRun,
             forceAutoPublish: config.forceAutoPublish,
+            publishPlatforms: config.publishPlatforms,
             autoGenerateReels: config.autoGenerateReels,
             targetLanguage: config.targetLanguage,
             targetTone: config.targetTone,
@@ -351,7 +357,7 @@ export default function AgentPage() {
         } else {
           toast({
             title: `Automation finished (${config.targetLanguage})`,
-            description: `New: ${data.runLog?.newPostsFound ?? 0} · Rewritten & Polished: ${data.runLog?.postsGenerated ?? 0} · Auto-Posted FB: ${data.runLog?.postsAutoPublished ?? 0}`,
+            description: `New: ${data.runLog?.newPostsFound ?? 0} · Rewritten & Polished: ${data.runLog?.postsGenerated ?? 0} · Auto-Posted: ${data.runLog?.postsAutoPublished ?? 0}`,
             kind: "success",
           });
         }
@@ -376,6 +382,7 @@ export default function AgentPage() {
       config.forceAutoPublish,
       config.highInteractionMode,
       config.maxPostsPerRun,
+      config.publishPlatforms,
       config.targetLanguage,
       config.targetTone,
       loadAll,
@@ -391,6 +398,7 @@ export default function AgentPage() {
     category?: string;
     autoRewrite: boolean;
     autoPublish: boolean;
+    publishPlatforms?: PublishTargetPlatform[];
     minWorthinessScore: number;
     checkIntervalHours: number;
   }) => {
@@ -413,6 +421,7 @@ export default function AgentPage() {
     category?: string;
     autoRewrite: boolean;
     autoPublish: boolean;
+    publishPlatforms?: PublishTargetPlatform[];
     minWorthinessScore: number;
   }) => {
     const res = await apiFetch("/api/agent/sources", {
@@ -472,6 +481,7 @@ export default function AgentPage() {
         pastedPost,
         highInteractionMode: config.highInteractionMode,
         forceAutoPublish: config.forceAutoPublish,
+        publishPlatforms: config.publishPlatforms,
         autoGenerateReels: config.autoGenerateReels,
         targetLanguage: config.targetLanguage,
         targetTone: config.targetTone,
@@ -660,7 +670,9 @@ export default function AgentPage() {
               </span>
               <span className="ml-2 text-emerald-200/80">
                 · Language: {config.targetLanguage} ·{" "}
-                {config.forceAutoPublish ? "Auto-Post FB ON" : "Vault Queue"}
+                {config.forceAutoPublish
+                  ? `Auto-Post: ${config.publishPlatforms.map((p) => p.toUpperCase()).join(" + ")}`
+                  : "Vault Queue"}
               </span>
               {config.lastRunSummary ? (
                 <p className="mt-0.5 text-[11px] text-emerald-200/75">
@@ -782,7 +794,7 @@ export default function AgentPage() {
                 { id: "rewriting", label: "3. Rewrite", min: 58 },
                 { id: "imaging", label: "4. 5× CF Images", min: 72 },
                 { id: "audio", label: "5. FFmpeg MP4", min: 84 },
-                { id: "publishing", label: "6. FB Post", min: 95 },
+                { id: "publishing", label: "6. FB / IG / YT", min: 95 },
               ] as const
             ).map((step) => {
               const prog = config.liveProgress || (runningAll ? 15 : 0);
@@ -869,8 +881,10 @@ export default function AgentPage() {
                     { step: "3. Rewrite", desc: `${config.targetLanguage} scroll-stop hook` },
                     { step: "4. Visual", desc: "Custom feed image" },
                     {
-                      step: "5. FB Post",
-                      desc: config.forceAutoPublish ? "Auto-posts to Page" : "Saves in Vault",
+                      step: "5. Publish",
+                      desc: config.forceAutoPublish
+                        ? config.publishPlatforms.map((p) => p.toUpperCase()).join(" + ")
+                        : "Saves in Vault",
                     },
                   ].map((node, i) => (
                     <div
@@ -976,7 +990,7 @@ export default function AgentPage() {
                 {/* Persistent Auto-Post & Timing Card */}
                 <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:col-span-5">
                   <h2 className="font-display text-sm font-semibold sm:text-base">
-                    Auto-Schedule &amp; Facebook Posting
+                    Auto-Schedule &amp; Multi-Platform Posting
                   </h2>
 
                   <label className="flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/45 p-3 text-xs">
@@ -1015,13 +1029,28 @@ export default function AgentPage() {
                     <div>
                       <div className="flex items-center gap-1 font-semibold">
                         <Zap className="h-3.5 w-3.5 text-emerald-400" />
-                        Auto-Post Directly to Facebook Page
+                        Auto-Post Directly to Selected Platforms
                       </div>
                       <p className="text-[11px] text-[var(--text-muted)]">
                         {totalAutoPublished} published automatically so far
                       </p>
                     </div>
                   </label>
+
+                  {config.forceAutoPublish ? (
+                    <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3 text-xs">
+                      <span className="block font-semibold text-[var(--text-secondary)]">
+                        Auto-Publish Targets (Facebook · Instagram · YouTube Shorts)
+                      </span>
+                      <PlatformPublishSelector
+                        selected={config.publishPlatforms}
+                        onChange={(next) =>
+                          updateAndAutoSaveConfig({ publishPlatforms: next })
+                        }
+                        compact
+                      />
+                    </div>
+                  ) : null}
 
                   <label className="flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl border border-indigo-500/25 bg-indigo-500/8 p-3 text-xs">
                     <input

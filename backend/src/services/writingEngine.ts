@@ -12,6 +12,10 @@ import {
   type SocialPlatform,
   type VideoMotionStyle,
 } from "../shared/constants";
+import {
+  buildInstagramFormat,
+  buildYouTubeFormat,
+} from "../shared/platformFormatter";
 import { generateStructuredJson } from "../ai/genai";
 import { computePostMetrics, findBlacklistedPhrases } from "../utils/readability";
 import type {
@@ -45,6 +49,10 @@ export interface GeneratedPostPayload {
   alternateHooks: string[];
   imagePrompt: string;
   videoPlan: VideoPlanDTO;
+  youtubeTitle: string;
+  youtubeDescription: string;
+  youtubeTags: string[];
+  instagramHashtags: string[];
   analytics: PostAnalyticsDTO;
   modelUsed: string;
 }
@@ -75,6 +83,9 @@ interface RawGeminiPostJson {
   narrationScript?: string;
   audioMood?: string;
   videoScenes?: RawGeminiSceneJson[];
+  youtubeTitle?: string;
+  youtubeTags?: string[];
+  instagramHashtags?: string[];
   whyItWorks: string;
 }
 
@@ -115,6 +126,9 @@ const POST_RESPONSE_SCHEMA = {
     videoAccentColor: { type: Type.STRING },
     audioMood: { type: Type.STRING },
     videoScenes: { type: Type.ARRAY, items: VIDEO_SCENE_SCHEMA },
+    youtubeTitle: { type: Type.STRING },
+    youtubeTags: { type: Type.ARRAY, items: { type: Type.STRING } },
+    instagramHashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
     whyItWorks: { type: Type.STRING },
   },
   required: [
@@ -132,6 +146,9 @@ const POST_RESPONSE_SCHEMA = {
     "videoAccentColor",
     "audioMood",
     "videoScenes",
+    "youtubeTitle",
+    "youtubeTags",
+    "instagramHashtags",
     "whyItWorks",
   ],
 };
@@ -474,6 +491,9 @@ Return JSON:
 - videoAccentColor: vivid hex (#f59e0b, #38bdf8, #10b981, #ec4899)
 - audioMood: "Warm Storytelling" | "Inspiring Cinematic" | "Upbeat Creator" | "Calm Deep Focus"
 - videoScenes: 5 visually DIFFERENT 9:16 scenes (Hook -> Tension -> Turning Point -> Action -> Payoff) forming ONE connected story. ZERO text in images. Each: sceneNumber (1..5), unique English imagePrompt, English motionCue, 4-6 word ${params.language} caption (Hindi=pure Devanagari), 1 power highlightWord from caption, cohesive 7-11 word spoken ${params.language} voiceoverLine (comma-paced storytelling flow, no emojis/hashtags).
+- youtubeTitle: punchy <= 90 char YouTube Shorts title in ${params.language} ending with #Shorts
+- youtubeTags: 8-12 clean YouTube search keyword tags (no # symbol)
+- instagramHashtags: 10-14 high-reach Instagram niche + broad hashtags with # prefix
 - whyItWorks: 1 sentence on hook & dwell psychology.`;
 
   const { data, modelUsed } = await generateStructuredJson<RawGeminiPostJson>({
@@ -546,6 +566,42 @@ Return JSON:
     modelWhyItWorks: finalData.whyItWorks,
   });
 
+  const videoPlan = normalizeVideoPlan({
+    videoPrompt: finalData.videoPrompt,
+    videoMotionStyle: finalData.videoMotionStyle,
+    videoHookOverlay: finalData.videoHookOverlay,
+    videoAccentColor: finalData.videoAccentColor,
+    audioMood: finalData.audioMood,
+    videoScenes: finalData.videoScenes,
+    hookLine: finalData.hookLine,
+    engagementCta: finalData.engagementCta,
+    imagePrompt: finalData.imagePrompt,
+    language: params.language,
+  });
+
+  const igFormatted = buildInstagramFormat({
+    hookLine: finalData.hookLine.trim(),
+    postBody: finalData.postBody.trim(),
+    engagementCta: finalData.engagementCta.trim(),
+    hashtags: normalizedHashtags,
+    keywordsUsed: (finalData.keywordsUsed || []).slice(0, 8),
+    language: params.language,
+    videoUrl: "pending",
+    instagramHashtags: finalData.instagramHashtags,
+  });
+
+  const ytFormatted = buildYouTubeFormat({
+    hookLine: finalData.hookLine.trim(),
+    postBody: finalData.postBody.trim(),
+    engagementCta: finalData.engagementCta.trim(),
+    hashtags: normalizedHashtags,
+    keywordsUsed: (finalData.keywordsUsed || []).slice(0, 8),
+    language: params.language,
+    youtubeTitle: finalData.youtubeTitle,
+    youtubeTags: finalData.youtubeTags,
+    instagramHashtags: igFormatted.hashtags,
+  });
+
   return {
     frameworkUsed: selectedFramework.name,
     openingPattern: finalData.openingPattern,
@@ -556,18 +612,11 @@ Return JSON:
     keywordsUsed: (finalData.keywordsUsed || []).slice(0, 8),
     alternateHooks: (finalData.alternateHooks || []).slice(0, 3),
     imagePrompt: finalData.imagePrompt.trim(),
-    videoPlan: normalizeVideoPlan({
-      videoPrompt: finalData.videoPrompt,
-      videoMotionStyle: finalData.videoMotionStyle,
-      videoHookOverlay: finalData.videoHookOverlay,
-      videoAccentColor: finalData.videoAccentColor,
-      audioMood: finalData.audioMood,
-      videoScenes: finalData.videoScenes,
-      hookLine: finalData.hookLine,
-      engagementCta: finalData.engagementCta,
-      imagePrompt: finalData.imagePrompt,
-      language: params.language,
-    }),
+    videoPlan,
+    youtubeTitle: ytFormatted.title,
+    youtubeDescription: ytFormatted.description,
+    youtubeTags: ytFormatted.tags,
+    instagramHashtags: igFormatted.hashtags,
     analytics,
     modelUsed: finalModel,
   };

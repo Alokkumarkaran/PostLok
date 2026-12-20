@@ -69,7 +69,7 @@ export function VisualStudioCard({
         {post.imageUrl ? (
           <a
             href={mediaUrl(post.imageUrl)}
-            download={`pulsecraft-${post._id}.png`}
+            download={`postlok-${post._id}.png`}
             className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-indigo-500/40"
           >
             <Download className="h-3.5 w-3.5" />

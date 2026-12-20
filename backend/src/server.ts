@@ -81,7 +81,7 @@ app.use(
 
 app.get("/", (_req, res) => {
   res.json({
-    service: "pulsecraft-backend",
+    service: "postlok-backend",
     status: "ok",
     healthUrl: "/api/health",
   });
@@ -109,7 +109,7 @@ app.use(
 );
 
 const server = app.listen(port, () => {
-  console.log(`[PulseCraft Backend] Listening on http://localhost:${port}`);
+  console.log(`[PostLok Backend] Listening on http://localhost:${port}`);
   ensureSchedulerRunning();
 });
 
@@ -117,7 +117,7 @@ let shuttingDown = false;
 function gracefulShutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`[PulseCraft Backend] ${signal} received; shutting down cleanly...`);
+  console.log(`[PostLok Backend] ${signal} received; shutting down cleanly...`);
   stopScheduler();
   server.close(() => {
     void mongoose.connection

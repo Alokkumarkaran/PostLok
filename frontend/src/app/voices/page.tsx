@@ -357,7 +357,7 @@ export default function VoicesPage() {
                     onChange={(e) =>
                       setForm({ ...form, pageHandle: e.target.value })
                     }
-                    placeholder="e.g. PulseCraft Daily"
+                    placeholder="e.g. PostLok Daily"
                     className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
                   />
                 </div>

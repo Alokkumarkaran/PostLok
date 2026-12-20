@@ -8,17 +8,25 @@ import {
   Check,
   Copy,
   Download,
+  Eye,
   Loader2,
   Send,
   X,
 } from "lucide-react";
+import { PlatformPublishSelector } from "@frontend/components/shared/PlatformPublishSelector";
+import { MobileFeedPreview } from "@frontend/components/studio/MobileFeedPreview";
+import type { PublishTargetPlatform } from "@shared/constants";
 import type { AnalyzedSourcePostDTO, GeneratedPostDTO } from "@shared/types";
 import { mediaUrl } from "@frontend/lib/apiClient";
 
 interface ComparisonModalProps {
   post: GeneratedPostDTO | null;
   onClose: () => void;
-  onPublish: (id: string, scheduledFor?: string) => Promise<void>;
+  onPublish: (
+    id: string,
+    scheduledFor?: string,
+    platforms?: PublishTargetPlatform[]
+  ) => Promise<void>;
 }
 
 export function ComparisonModal({
@@ -29,6 +37,10 @@ export function ComparisonModal({
   const [scheduleInput, setScheduleInput] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [showPlatformPreview, setShowPlatformPreview] = useState(true);
+  const [selectedPlatforms, setSelectedPlatforms] = useState<
+    PublishTargetPlatform[]
+  >(["facebook", "instagram", "youtube"]);
 
   if (!post) return null;
 
@@ -55,7 +67,7 @@ export function ComparisonModal({
   const handleAction = async (scheduled?: string) => {
     setPublishing(true);
     try {
-      await onPublish(post._id, scheduled);
+      await onPublish(post._id, scheduled, selectedPlatforms);
     } finally {
       setPublishing(false);
     }
@@ -66,7 +78,7 @@ export function ComparisonModal({
       <div className="max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-2xl sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-md bg-indigo-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase text-indigo-400">
                 {post.origin === "agent" ? "Agent-Generated" : "Manual Studio"}
               </span>
@@ -76,28 +88,39 @@ export function ComparisonModal({
             </div>
             <h3 className="mt-1 font-display text-base font-semibold">
               {sourcePost
-                ? "Original Source Insight vs. Your Rewritten Post"
-                : "Post Detail & Facebook Publishing"}
+                ? "Original Source vs. All-Platform Preview & Publishing"
+                : "All-Platform Preview, Hashtags & Multi-Platform Publishing"}
             </h3>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPlatformPreview((s) => !s)}
+              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs font-medium text-[var(--text-primary)] hover:border-indigo-500/40"
+            >
+              <Eye className="h-3.5 w-3.5 text-indigo-400" />
+              {showPlatformPreview ? "Raw Copy View" : "Platform Previews"}
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div
           className={`grid grid-cols-1 gap-5 ${
-            sourcePost ? "lg:grid-cols-2" : "lg:grid-cols-1"
+            sourcePost ? "lg:grid-cols-12" : "lg:grid-cols-1"
           }`}
         >
           {/* Left Column (Only when Agent-Originated): Original Source Insight */}
           {sourcePost ? (
-            <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-4">
+            <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-4 lg:col-span-5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   Original Source Post ({sourcePost.platform})
@@ -142,39 +165,59 @@ export function ComparisonModal({
             </div>
           ) : null}
 
-          {/* Right Column: Your Rewritten Post + New Visual */}
-          <div className="space-y-3 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
-                Your Original Post · {post.frameworkUsed}
-              </span>
-              <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-                <span>Hook {post.analytics?.hookScore}/100</span>
-                <span>·</span>
-                <span>Human {post.analytics?.humanFeelScore}%</span>
-                <span>·</span>
-                <span>{post.analytics?.estimatedDwellSeconds}s dwell</span>
-              </div>
-            </div>
+          {/* Right Column: Live Multi-Platform Preview OR Raw View */}
+          <div className={sourcePost ? "lg:col-span-7" : ""}>
+            {showPlatformPreview ? (
+              <MobileFeedPreview post={post} highlightedKeyword={null} />
+            ) : (
+              <div className="space-y-3 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
+                    Your Original Post · {post.frameworkUsed}
+                  </span>
+                  <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                    <span>Hook {post.analytics?.hookScore}/100</span>
+                    <span>·</span>
+                    <span>Human {post.analytics?.humanFeelScore}%</span>
+                    <span>·</span>
+                    <span>{post.analytics?.estimatedDwellSeconds}s dwell</span>
+                  </div>
+                </div>
 
-            <div className="whitespace-pre-wrap rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 text-sm leading-relaxed text-[var(--text-primary)]">
-              {fullCopy}
-            </div>
+                <div className="whitespace-pre-wrap rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 text-sm leading-relaxed text-[var(--text-primary)]">
+                  {fullCopy}
+                </div>
 
-            {post.imageUrl ? (
-              <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                <img
-                  src={mediaUrl(post.imageUrl)}
-                  alt="Post visual"
-                  className="max-h-80 w-full object-contain"
-                />
+                {post.imageUrl ? (
+                  <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                    <img
+                      src={mediaUrl(post.imageUrl)}
+                      alt="Post visual"
+                      className="max-h-80 w-full object-contain"
+                    />
+                  </div>
+                ) : null}
               </div>
-            ) : null}
+            )}
           </div>
         </div>
 
+        {/* Multi-Platform Target Selector */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/35 p-3">
+          <span className="text-xs font-semibold text-[var(--text-secondary)]">
+            Publish Targets (Facebook · Instagram · YouTube Shorts):
+          </span>
+          <PlatformPublishSelector
+            selected={selectedPlatforms}
+            onChange={setSelectedPlatforms}
+            publishResults={post.publishResults}
+            hasVideo={Boolean(post.videoUrl)}
+            compact
+          />
+        </div>
+
         {/* Footer Actions: Copy, Download, Studio, Publish Now, Schedule */}
-        <div className="mt-5 flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="mt-4 flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -192,7 +235,7 @@ export function ComparisonModal({
             {post.imageUrl ? (
               <a
                 href={mediaUrl(post.imageUrl)}
-                download={`pulsecraft-${post._id}.png`}
+                download={`postlok-${post._id}.png`}
                 className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3.5 text-xs font-medium"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -237,7 +280,7 @@ export function ComparisonModal({
               ) : (
                 <Send className="h-3.5 w-3.5" />
               )}
-              Publish to Facebook Now
+              Publish ({selectedPlatforms.map((p) => p.toUpperCase()).join(" + ")})
             </button>
           </div>
         </div>

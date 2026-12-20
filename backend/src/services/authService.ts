@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import type { Request, Response } from "express";
 import type { AuthUserDTO } from "../shared/types";
 
-export const AUTH_COOKIE_NAME = "pulsecraft_session";
+export const AUTH_COOKIE_NAME = "postlok_session";
+const LEGACY_AUTH_COOKIE_NAME = "pulsecraft_session";
 const TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 export interface AuthTokenPayload {
@@ -28,14 +29,14 @@ function getAuthSecret(): string {
   if (fallbackSeed) {
     return crypto
       .createHash("sha256")
-      .update(`pulsecraft-auth-key:${fallbackSeed}`)
+      .update(`postlok-auth-key:${fallbackSeed}`)
       .digest("hex");
   }
 
   if (!cachedFallbackSecret) {
     cachedFallbackSecret = crypto.randomBytes(32).toString("hex");
     console.warn(
-      "[PulseCraft Auth] AUTH_SECRET is not set; using ephemeral in-memory signing secret."
+      "[PostLok Auth] AUTH_SECRET is not set; using ephemeral in-memory signing secret."
     );
   }
   return cachedFallbackSecret;
@@ -43,7 +44,7 @@ function getAuthSecret(): string {
 
 export function computeAvatarInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "PC";
+  if (parts.length === 0) return "PL";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
@@ -155,7 +156,7 @@ export function extractAuthTokenFromRequest(req: Request): string | null {
     if (token) return token;
   }
   const cookies = parseCookieHeader(req.headers.cookie);
-  return cookies[AUTH_COOKIE_NAME] || null;
+  return cookies[AUTH_COOKIE_NAME] || cookies[LEGACY_AUTH_COOKIE_NAME] || null;
 }
 
 function isHttpsRequest(req: Request): boolean {
@@ -182,6 +183,12 @@ export function clearSessionCookie(req: Request, res: Response): void {
   const isHttps = isHttpsRequest(req);
 
   res.clearCookie(AUTH_COOKIE_NAME, {
+    httpOnly: true,
+    secure: isHttps,
+    sameSite: isHttps ? "none" : "lax",
+    path: "/",
+  });
+  res.clearCookie(LEGACY_AUTH_COOKIE_NAME, {
     httpOnly: true,
     secure: isHttps,
     sameSite: isHttps ? "none" : "lax",

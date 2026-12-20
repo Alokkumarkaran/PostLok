@@ -100,7 +100,7 @@ export function AuthLoadingScreen({
           <span className="absolute -inset-1.5 animate-ping rounded-2xl border border-indigo-400/35" />
         </div>
         <h1 className="font-display text-lg font-bold tracking-tight">
-          PulseCraft AI
+          PostLok
         </h1>
         <p className="mt-1.5 text-xs text-[var(--text-muted)]">{message}</p>
 
@@ -181,7 +181,7 @@ export function AuthScreen() {
       if (mode === "login") {
         await login(cleanEmail, password);
         toast({
-          title: "Welcome back to PulseCraft AI",
+          title: "Welcome back to PostLok",
           description: "Secure session verified.",
           kind: "success",
         });
@@ -232,7 +232,7 @@ export function AuthScreen() {
           </div>
           <div>
             <span className="block font-display text-base font-bold tracking-tight">
-              PulseCraft AI
+              PostLok
             </span>
             <span className="block text-xs text-[var(--text-muted)]">
               Autonomous Content &amp; 9:16 Reels Platform
@@ -308,7 +308,7 @@ export function AuthScreen() {
           </div>
           <div>
             <span className="block font-display text-base font-bold leading-tight">
-              PulseCraft AI
+              PostLok
             </span>
             <span className="block text-[11px] text-[var(--text-muted)]">
               Protected Workspace

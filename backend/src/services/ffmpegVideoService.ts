@@ -816,7 +816,7 @@ export async function renderReelMp4WithFfmpeg(
   params: RenderReelMp4Params
 ): Promise<RenderReelMp4Result> {
   const ffmpegPath = resolveFfmpegBinary();
-  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "pulsecraft-ff-"));
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "postlok-ff-"));
 
   try {
     const rawScenes = (params.scenes || []).slice(0, 5);
@@ -1187,7 +1187,7 @@ export async function renderReelMp4WithFfmpeg(
     params.onProgress?.(98, "Saving final 9:16 MP4 Reel...");
     const stored = await saveGeneratedVideo({
       buffer: mp4Buffer,
-      prefix: params.postId ? `reel-${params.postId.slice(-6)}` : "pulsecraft-reel",
+      prefix: params.postId ? `reel-${params.postId.slice(-6)}` : "postlok-reel",
     });
 
     params.onProgress?.(100, "FFmpeg 9:16 MP4 Reel ready!");

@@ -4,6 +4,7 @@ import type {
   ImageModelId,
   ImageStyle,
   LengthPreset,
+  PublishTargetPlatform,
   SocialPlatform,
   VideoDurationSec,
   VideoMotionStyle,
@@ -75,6 +76,7 @@ export interface TrackedSourceDTO {
   isActive: boolean;
   autoRewrite: boolean;
   autoPublish: boolean;
+  publishPlatforms?: PublishTargetPlatform[];
   minWorthinessScore: number;
   checkIntervalHours: number;
   lastCheckedAt?: string | null;
@@ -146,13 +148,35 @@ export interface GeneratedPostDTO {
   narrationScript?: string;
   audioMood?: string;
   videoScenes?: VideoSceneDTO[];
+  youtubeTitle?: string;
+  youtubeDescription?: string;
+  youtubeTags?: string[];
+  instagramHashtags?: string[];
   analytics: PostAnalyticsDTO;
   status: PostStatus;
   scheduledFor?: string | null;
   publishedPlatformPostId?: string | null;
+  publishResults?: Partial<Record<PublishTargetPlatform, PlatformPublishEntry>>;
   isFavorite: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PlatformPublishEntry {
+  status: "posted" | "scheduled" | "failed";
+  platformPostId?: string;
+  postUrl?: string;
+  publishedAt?: string;
+  error?: string;
+}
+
+export interface PlatformPublishOutcome {
+  platform: PublishTargetPlatform;
+  ok: boolean;
+  status?: "posted" | "scheduled";
+  platformPostId?: string;
+  postUrl?: string;
+  error?: string;
 }
 
 export interface AgentRunLogDTO {
@@ -174,8 +198,9 @@ export interface AgentRunLogDTO {
 }
 
 export interface StudioGenerateInput {
-  mode: "idea" | "repurpose";
+  mode: "idea" | "repurpose" | "url";
   inputRaw: string;
+  postUrl?: string;
   platform: SocialPlatform;
   language: ContentLanguage;
   tone: string;
@@ -188,6 +213,22 @@ export interface StudioGenerateInput {
   imageStyle: ImageStyle;
   aspectRatio: AspectRatio;
   imageModel: ImageModelId;
+}
+
+export interface ExtractedUrlPostDTO {
+  platform: WatchlistPlatform;
+  url: string;
+  authorName?: string;
+  title?: string;
+  text: string;
+  provider: string;
+  metrics: {
+    likes: number;
+    comments: number;
+    shares: number;
+    views: number;
+  };
+  analysis?: AgentAnalysisDTO;
 }
 
 export type RefineAction =
@@ -237,6 +278,34 @@ export interface IntegrationHealth {
       grantedPermissions: string[];
       missingPermissions: string[];
       pageTasks: string[];
+      message: string;
+    };
+  };
+  instagram?: {
+    configured: boolean;
+    accountIdPresent: boolean;
+    viaLinkedFacebookPage: boolean;
+    mediaPublicUrlReady: boolean;
+    message: string;
+    liveVerification?: {
+      ok: boolean;
+      igAccountId?: string;
+      username?: string;
+      name?: string;
+      message: string;
+    };
+  };
+  youtube?: {
+    configured: boolean;
+    clientIdPresent: boolean;
+    clientSecretPresent: boolean;
+    refreshTokenPresent: boolean;
+    privacyStatus: "public" | "unlisted" | "private";
+    message: string;
+    liveVerification?: {
+      ok: boolean;
+      channelId?: string;
+      channelTitle?: string;
       message: string;
     };
   };

@@ -65,7 +65,7 @@ export function GenerationProgress({
           ) : (
             <span className="hidden items-center gap-1 rounded-full bg-indigo-500/12 px-2 py-0.5 font-medium text-indigo-400 sm:inline-flex">
               <Sparkles className="h-3 w-3" />
-              PulseCraft AI Pipeline
+              PostLok AI Pipeline
             </span>
           )}
           <span className="font-mono text-xs font-bold text-indigo-400">

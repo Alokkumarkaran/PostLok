@@ -1,6 +1,6 @@
-# PulseCraft AI
+# PostLok
 
-**PulseCraft AI** is a decoupled, production-ready AI Social Media Studio, Autonomous Content Intelligence Agent, & 5-Scene 9:16 FFmpeg Reel Generator structured as two standalone deployable services:
+**PostLok** is a decoupled, production-ready AI Social Media Studio, Autonomous Content Intelligence Agent, & 5-Scene 9:16 FFmpeg Reel Generator supporting **Facebook Page**, **Instagram (Feed & Reels)**, and **YouTube Shorts** structured as two standalone deployable services:
 
 - **`backend/`** — Express + TypeScript REST API, Mongoose (MongoDB Atlas), Google Gemini (`@google/genai`), Cloudflare Workers AI (`flux-1-schnell`), Resvg + Noto Devanagari caption renderer, FFmpeg 9:16 MP4 Reel assembler, Meta Graph API v26.0 publisher, and persistent background Auto-Pilot scheduler.
 - **`frontend/`** — Next.js 15 (App Router) + React 19 + Tailwind CSS v4 + Framer Motion UI calling the standalone backend via `NEXT_PUBLIC_API_URL` (with Next.js `rewrites()` fallback via `BACKEND_URL`).

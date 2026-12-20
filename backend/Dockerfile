@@ -1,4 +1,4 @@
-# Production Dockerfile for PulseCraft AI Backend (Express + FFmpeg + Resvg)
+# Production Dockerfile for PostLok Backend (Express + FFmpeg + Resvg)
 FROM node:22-alpine AS base
 
 FROM base AS deps

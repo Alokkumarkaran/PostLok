@@ -14,8 +14,16 @@ import {
   VolumeX,
   Wand2,
 } from "lucide-react";
-import { CAPTION_STYLES, type CaptionStyle } from "@shared/constants";
-import type { GeneratedPostDTO } from "@shared/types";
+import {
+  CAPTION_STYLES,
+  type CaptionStyle,
+  type PublishTargetPlatform,
+} from "@shared/constants";
+import { PlatformPublishSelector } from "@frontend/components/shared/PlatformPublishSelector";
+import type {
+  GeneratedPostDTO,
+  PlatformPublishOutcome,
+} from "@shared/types";
 import { apiFetch, mediaUrl } from "@frontend/lib/apiClient";
 
 interface AgentReelAssemblerProps {
@@ -38,6 +46,11 @@ export function AgentReelAssembler({
   const [isPublishing, setIsPublishing] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const [captionStyle, setCaptionStyle] = useState<CaptionStyle>("typing");
+  const [publishPlatforms, setPublishPlatforms] = useState<PublishTargetPlatform[]>([
+    "facebook",
+    "instagram",
+    "youtube",
+  ]);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   if (!latestPost) return null;
@@ -138,20 +151,37 @@ export function AgentReelAssembler({
       const res = await apiFetch(`/api/vault/${latestPost._id}/publish-video`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ videoUrl }),
+        body: JSON.stringify({ videoUrl, platforms: publishPlatforms }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Video upload to FB failed");
+      const data = (await res.json()) as {
+        post?: GeneratedPostDTO;
+        outcomes?: PlatformPublishOutcome[];
+        error?: string;
+      };
+      if (data.post) onPostUpdated?.(data.post);
+      if (!res.ok) throw new Error(data.error || "Reel publish failed");
 
-      onPostUpdated?.(data.post);
+      const summary = Array.isArray(data.outcomes)
+        ? data.outcomes
+            .map((o) =>
+              o.ok
+                ? `${o.platform.toUpperCase()}: Posted`
+                : `${o.platform.toUpperCase()}: ${o.error || "Failed"}`
+            )
+            .join(" · ")
+        : "Published";
+      const anyFailed = data.outcomes?.some((o) => !o.ok);
+
       onNotify?.({
-        title: "Agent 9:16 MP4 Reel Published to FB Page!",
-        description: `Video ID: ${data.publishResult?.platformPostId}`,
-        kind: "success",
+        title: anyFailed
+          ? "Reel published with partial warnings"
+          : "Agent 9:16 MP4 Reel Published!",
+        description: summary,
+        kind: anyFailed ? "info" : "success",
       });
     } catch (err) {
       onNotify?.({
-        title: "Facebook Reel upload failed",
+        title: "Reel upload failed",
         description: err instanceof Error ? err.message : "Error",
         kind: "error",
       });
@@ -337,29 +367,39 @@ export function AgentReelAssembler({
                 {scenes.filter((s) => s.imageUrl).length || 1} Scenes
               </p>
 
-              <div className="flex flex-wrap gap-2">
-                <a
-                  href={mediaUrl(videoUrl)}
-                  download={`agent-reel-9x16-${latestPost._id}.mp4`}
-                  className="flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Save .MP4
-                </a>
+              <div className="space-y-2">
+                <PlatformPublishSelector
+                  selected={publishPlatforms}
+                  onChange={setPublishPlatforms}
+                  publishResults={latestPost.publishResults}
+                  hasVideo={Boolean(videoUrl)}
+                  compact
+                />
 
-                <button
-                  type="button"
-                  disabled={isPublishing}
-                  onClick={handlePublishReel}
-                  className="flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-                >
-                  {isPublishing ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Send className="h-3.5 w-3.5" />
-                  )}
-                  Post MP4 to FB
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <a
+                    href={mediaUrl(videoUrl)}
+                    download={`agent-reel-9x16-${latestPost._id}.mp4`}
+                    className="flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Save .MP4
+                  </a>
+
+                  <button
+                    type="button"
+                    disabled={isPublishing}
+                    onClick={handlePublishReel}
+                    className="flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                  >
+                    {isPublishing ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5" />
+                    )}
+                    Post ({publishPlatforms.map((p) => p.toUpperCase()).join(" + ")})
+                  </button>
+                </div>
               </div>
             </div>
           ) : (

@@ -1,4 +1,7 @@
-import type { ContentLanguage } from "../shared/constants";
+import type {
+  ContentLanguage,
+  PublishTargetPlatform,
+} from "../shared/constants";
 import { isGeminiConfigured } from "../ai/genai";
 import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
 import {
@@ -7,10 +10,11 @@ import {
   type LiveAutomationStage,
 } from "../models/AutomationConfig";
 import { runAgentPipeline } from "./agentOrchestrator";
+import { normalizePublishPlatforms } from "./multiPlatformPublisher";
 
 declare global {
-  var _pulseCraftSchedulerTimer: ReturnType<typeof setInterval> | undefined;
-  var _pulseCraftTickInFlight: boolean | undefined;
+  var _postLokSchedulerTimer: ReturnType<typeof setInterval> | undefined;
+  var _postLokTickInFlight: boolean | undefined;
 }
 
 export interface AutomationConfigPlain {
@@ -21,6 +25,7 @@ export interface AutomationConfigPlain {
   targetTone: string;
   highInteractionMode: boolean;
   forceAutoPublish: boolean;
+  publishPlatforms: PublishTargetPlatform[];
   autoGenerateReels: boolean;
   maxPostsPerRun: number;
   isRunning: boolean;
@@ -49,6 +54,7 @@ export async function getOrCreateAutomationConfig(): Promise<AutomationConfigPla
       targetTone: "Sharp & Conversational",
       highInteractionMode: true,
       forceAutoPublish: true,
+      publishPlatforms: ["facebook"],
       autoGenerateReels: true,
       maxPostsPerRun: 2,
       isRunning: false,
@@ -63,6 +69,10 @@ export async function getOrCreateAutomationConfig(): Promise<AutomationConfigPla
 
   return {
     ...(doc as unknown as AutomationConfigPlain),
+    publishPlatforms: normalizePublishPlatforms(
+      (doc as unknown as { publishPlatforms?: unknown }).publishPlatforms,
+      ["facebook"]
+    ),
     autoGenerateReels:
       typeof (doc as unknown as { autoGenerateReels?: boolean }).autoGenerateReels ===
       "boolean"
@@ -79,6 +89,7 @@ export async function updateAutomationConfig(patch: {
   targetTone?: string;
   highInteractionMode?: boolean;
   forceAutoPublish?: boolean;
+  publishPlatforms?: PublishTargetPlatform[];
   autoGenerateReels?: boolean;
   maxPostsPerRun?: number;
 }) {
@@ -161,13 +172,19 @@ export async function updateAutomationConfig(patch: {
     nextRunAt = new Date(Date.now() + nextInterval * 60 * 1000);
   }
 
-  const { action: _ignoredAction, ...dbPatch } = patch;
+  const { action: _ignoredAction, publishPlatforms: rawPlatforms, ...dbPatch } = patch;
   void _ignoredAction;
+
+  const normalizedPlatforms =
+    rawPlatforms !== undefined
+      ? normalizePublishPlatforms(rawPlatforms, ["facebook"])
+      : undefined;
 
   const updated = await AutomationConfig.findOneAndUpdate(
     { key: "default" },
     {
       ...dbPatch,
+      ...(normalizedPlatforms ? { publishPlatforms: normalizedPlatforms } : {}),
       intervalMinutes: nextInterval,
       isEnabled,
       stopRequested: false,
@@ -205,14 +222,14 @@ export async function checkAndRunDueAutomation(): Promise<{
   ran: boolean;
   summary?: string;
 }> {
-  if (global._pulseCraftTickInFlight) {
+  if (global._postLokTickInFlight) {
     return { ran: false };
   }
   if (!isMongoConfigured() || !isGeminiConfigured()) {
     return { ran: false };
   }
 
-  global._pulseCraftTickInFlight = true;
+  global._postLokTickInFlight = true;
   try {
     await connectToDatabase();
     const now = new Date();
@@ -248,6 +265,7 @@ export async function checkAndRunDueAutomation(): Promise<{
         highInteractionMode: locked.highInteractionMode,
         maxPostsPerRun: locked.maxPostsPerRun,
         forceAutoPublish: locked.forceAutoPublish,
+        publishPlatforms: normalizePublishPlatforms(locked.publishPlatforms, ["facebook"]),
         autoGenerateReels: locked.autoGenerateReels ?? true,
         targetLanguage: locked.targetLanguage,
         targetTone: locked.targetTone,
@@ -255,7 +273,7 @@ export async function checkAndRunDueAutomation(): Promise<{
 
       summary = `Status: ${log?.status ?? "completed"} · New: ${
         log?.newPostsFound ?? 0
-      } · Rewritten: ${log?.postsGenerated ?? 0} · Auto-Posted FB: ${
+      } · Rewritten: ${log?.postsGenerated ?? 0} · Auto-Posted: ${
         log?.postsAutoPublished ?? 0
       }`;
     } catch (err) {
@@ -278,25 +296,25 @@ export async function checkAndRunDueAutomation(): Promise<{
 
     return { ran: true, summary };
   } finally {
-    global._pulseCraftTickInFlight = false;
+    global._postLokTickInFlight = false;
   }
 }
 
 /**
- * Starts a persistent background interval on the running Next.js server
+ * Starts a persistent background interval on the running server
  * so scheduled automation runs automatically without keeping /agent open.
  */
 export function ensureSchedulerRunning() {
-  if (global._pulseCraftSchedulerTimer) return;
+  if (global._postLokSchedulerTimer) return;
 
-  global._pulseCraftSchedulerTimer = setInterval(() => {
+  global._postLokSchedulerTimer = setInterval(() => {
     void checkAndRunDueAutomation().catch(() => {});
   }, 30_000);
 }
 
 export function stopScheduler() {
-  if (global._pulseCraftSchedulerTimer) {
-    clearInterval(global._pulseCraftSchedulerTimer);
-    global._pulseCraftSchedulerTimer = undefined;
+  if (global._postLokSchedulerTimer) {
+    clearInterval(global._postLokSchedulerTimer);
+    global._postLokSchedulerTimer = undefined;
   }
 }

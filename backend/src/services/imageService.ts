@@ -235,7 +235,7 @@ export async function generateVisualForPost(
         const stored = await saveGeneratedImage({
           base64Data,
           mimeType,
-          prefix: "pulsecraft",
+          prefix: "postlok",
         });
 
         return {
@@ -261,7 +261,7 @@ export async function generateVisualForPost(
         const stored = await saveGeneratedImage({
           base64Data,
           mimeType,
-          prefix: "pulsecraft",
+          prefix: "postlok",
         });
 
         return {

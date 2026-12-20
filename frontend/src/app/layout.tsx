@@ -19,9 +19,9 @@ const jakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "PulseCraft AI — Social Media Studio & Autonomous Content Agent",
+  title: "PostLok — AI Social Media Studio & Autonomous Content Agent",
   description:
-    "Mobile-first AI Social Media Studio and Autonomous Content Intelligence Platform powered by Gemini and MongoDB Atlas.",
+    "Mobile-first AI Social Media Studio and Autonomous Content Intelligence Platform for Facebook, Instagram, and YouTube Shorts.",
 };
 
 export default function RootLayout({

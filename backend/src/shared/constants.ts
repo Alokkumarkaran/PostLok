@@ -122,8 +122,11 @@ export const AI_SLOP_BLACKLIST = [
   "like comment and share",
 ] as const;
 
-export const PLATFORMS = ["facebook", "instagram", "linkedin", "x"] as const;
+export const PLATFORMS = ["facebook", "instagram", "youtube", "linkedin", "x"] as const;
 export type SocialPlatform = (typeof PLATFORMS)[number];
+
+export const PUBLISH_PLATFORMS = ["facebook", "instagram", "youtube"] as const;
+export type PublishTargetPlatform = (typeof PUBLISH_PLATFORMS)[number];
 
 export const WATCHLIST_PLATFORMS = [
   "facebook",

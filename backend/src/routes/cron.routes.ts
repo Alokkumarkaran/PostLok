@@ -40,6 +40,7 @@ cronRouter.all(
       highInteractionMode: config.highInteractionMode,
       maxPostsPerRun: config.maxPostsPerRun,
       forceAutoPublish: config.forceAutoPublish,
+      publishPlatforms: config.publishPlatforms,
       autoGenerateReels: config.autoGenerateReels ?? true,
       targetLanguage: config.targetLanguage,
       targetTone: config.targetTone,
@@ -48,7 +49,7 @@ cronRouter.all(
     await recordManualRunTimestamp(
       `Cron: ${log?.status ?? "completed"} · Rewritten: ${
         log?.postsGenerated ?? 0
-      } · FB Posted: ${log?.postsAutoPublished ?? 0}`
+      } · Auto-Posted: ${log?.postsAutoPublished ?? 0}`
     );
 
     return res.json({ ok: true, runLog: log });

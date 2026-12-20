@@ -27,7 +27,7 @@ export async function saveGeneratedImage(params: {
 }): Promise<StoredImageResult> {
   const provider = (process.env.IMAGE_STORAGE_PROVIDER || "local").toLowerCase();
   const ext = getExtensionFromMime(params.mimeType);
-  const safePrefix = (params.prefix || "pulsecraft").replace(/[^a-z0-9-_]/gi, "");
+  const safePrefix = (params.prefix || "postlok").replace(/[^a-z0-9-_]/gi, "");
   const fileName = `${safePrefix}-${Date.now()}-${crypto.randomBytes(3).toString("hex")}.${ext}`;
 
   if (provider === "cloudinary") {
@@ -112,7 +112,7 @@ export async function saveGeneratedVideo(params: {
   buffer: Buffer;
   prefix?: string;
 }): Promise<StoredVideoResult> {
-  const safePrefix = (params.prefix || "pulsecraft-reel").replace(
+  const safePrefix = (params.prefix || "postlok-reel").replace(
     /[^a-z0-9-_]/gi,
     ""
   );

@@ -3,16 +3,24 @@
 import React, { useState } from "react";
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Flame,
+  Hash,
   Heart,
   Loader2,
   RefreshCw,
   Scissors,
   Sparkles,
   Type as TypeIcon,
+  Video,
 } from "lucide-react";
 import { FACEBOOK_FOLD_CHAR_LIMIT } from "@shared/constants";
+import {
+  buildInstagramFormat,
+  buildYouTubeFormat,
+} from "@shared/platformFormatter";
 import type { GeneratedPostDTO, RefineAction } from "@shared/types";
 
 interface PostEditorProps {
@@ -20,7 +28,17 @@ interface PostEditorProps {
   isRefining: boolean;
   onUpdateFields: (
     patch: Partial<
-      Pick<GeneratedPostDTO, "hookLine" | "postBody" | "engagementCta" | "hashtags">
+      Pick<
+        GeneratedPostDTO,
+        | "hookLine"
+        | "postBody"
+        | "engagementCta"
+        | "hashtags"
+        | "youtubeTitle"
+        | "youtubeDescription"
+        | "youtubeTags"
+        | "instagramHashtags"
+      >
     >
   ) => void;
   onRefine: (action: RefineAction) => void;
@@ -37,7 +55,10 @@ export function PostEditor({
   copied,
 }: PostEditorProps) {
   const [showAlternateHooks, setShowAlternateHooks] = useState(false);
+  const [showPlatformMeta, setShowPlatformMeta] = useState(false);
 
+  const igPreview = buildInstagramFormat(post);
+  const ytPreview = buildYouTubeFormat(post);
   const hookLength = post.hookLine.length;
   const overFold = hookLength > FACEBOOK_FOLD_CHAR_LIMIT;
 
@@ -241,6 +262,134 @@ export function PostEditor({
             className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3 text-sm text-[var(--text-primary)] outline-none focus:border-indigo-500"
           />
         </div>
+      </div>
+
+      {/* Expandable Instagram & YouTube Shorts Platform Metadata Editor */}
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/35">
+        <button
+          type="button"
+          onClick={() => setShowPlatformMeta((s) => !s)}
+          className="flex min-h-[44px] w-full items-center justify-between px-3.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          <span className="flex items-center gap-2">
+            <Video className="h-4 w-4 text-rose-400" />
+            Platform SEO, Hashtags &amp; Titles (Instagram &amp; YouTube Shorts)
+          </span>
+          {showPlatformMeta ? (
+            <ChevronUp className="h-4 w-4" />
+          ) : (
+            <ChevronDown className="h-4 w-4" />
+          )}
+        </button>
+
+        {showPlatformMeta ? (
+          <div className="space-y-3 border-t border-[var(--border-subtle)] p-3.5">
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1 text-xs font-medium text-pink-400">
+                  <Hash className="h-3.5 w-3.5" />
+                  Instagram Hashtags ({igPreview.hashtags.length} / 30)
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateFields({
+                      instagramHashtags: buildInstagramFormat({
+                        ...post,
+                        instagramHashtags: [],
+                      }).hashtags,
+                    })
+                  }
+                  className="text-[11px] font-medium text-indigo-400 hover:underline"
+                >
+                  Auto-fill IG Tags
+                </button>
+              </div>
+              <input
+                type="text"
+                value={(post.instagramHashtags?.length
+                  ? post.instagramHashtags
+                  : igPreview.hashtags
+                ).join(" ")}
+                onChange={(e) =>
+                  onUpdateFields({
+                    instagramHashtags: e.target.value
+                      .split(/\s+/)
+                      .map((h) => h.trim())
+                      .filter(Boolean),
+                  })
+                }
+                className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)] outline-none focus:border-pink-500"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-rose-400">
+                  YouTube Shorts Title (incl. #Shorts)
+                </label>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {(post.youtubeTitle || ytPreview.title).length} / 100 chars
+                </span>
+              </div>
+              <input
+                type="text"
+                maxLength={100}
+                value={post.youtubeTitle ?? ytPreview.title}
+                onChange={(e) =>
+                  onUpdateFields({ youtubeTitle: e.target.value })
+                }
+                className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] outline-none focus:border-rose-500"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-rose-400">
+                  YouTube Shorts Description
+                </label>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {(post.youtubeDescription || ytPreview.description).length} / 5000
+                </span>
+              </div>
+              <textarea
+                rows={4}
+                value={post.youtubeDescription ?? ytPreview.description}
+                onChange={(e) =>
+                  onUpdateFields({ youtubeDescription: e.target.value })
+                }
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-xs leading-relaxed text-[var(--text-primary)] outline-none focus:border-rose-500"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="text-xs font-medium text-rose-400">
+                  YouTube Search Tags (comma-separated)
+                </label>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {ytPreview.tagsCharCount} / 500 chars
+                </span>
+              </div>
+              <input
+                type="text"
+                value={(post.youtubeTags?.length
+                  ? post.youtubeTags
+                  : ytPreview.tags
+                ).join(", ")}
+                onChange={(e) =>
+                  onUpdateFields({
+                    youtubeTags: e.target.value
+                      .split(",")
+                      .map((t) => t.trim())
+                      .filter(Boolean),
+                  })
+                }
+                className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)] outline-none focus:border-rose-500"
+              />
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   );

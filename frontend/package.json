@@ -1,11 +1,11 @@
 {
-  "name": "pulsecraft-frontend",
+  "name": "postlok-frontend",
   "version": "1.0.0",
   "private": true,
   "engines": {
     "node": ">=20.0.0"
   },
-  "description": "PulseCraft AI standalone Next.js 15 App Router Studio & Automation Dashboard",
+  "description": "PostLok standalone Next.js 15 App Router Studio & Multi-Platform Automation Dashboard",
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",

@@ -2,7 +2,8 @@ const RAW_BASE = (process.env.NEXT_PUBLIC_API_URL || "")
   .trim()
   .replace(/\/+$/, "");
 
-const TOKEN_STORAGE_KEY = "pulsecraft_auth_token";
+const TOKEN_STORAGE_KEY = "postlok_auth_token";
+const LEGACY_TOKEN_STORAGE_KEY = "pulsecraft_auth_token";
 const unauthorizedListeners = new Set<() => void>();
 
 export function getApiBaseUrl(): string {
@@ -12,7 +13,11 @@ export function getApiBaseUrl(): string {
 export function getAuthToken(): string {
   if (typeof window === "undefined") return "";
   try {
-    return window.localStorage.getItem(TOKEN_STORAGE_KEY) || "";
+    return (
+      window.localStorage.getItem(TOKEN_STORAGE_KEY) ||
+      window.localStorage.getItem(LEGACY_TOKEN_STORAGE_KEY) ||
+      ""
+    );
   } catch {
     return "";
   }
@@ -23,8 +28,10 @@ export function setAuthToken(token: string | null): void {
   try {
     if (token) {
       window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      window.localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
     } else {
       window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      window.localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
     }
   } catch {
     // ignore storage errors in restricted environments

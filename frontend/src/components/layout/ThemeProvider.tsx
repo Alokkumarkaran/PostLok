@@ -18,7 +18,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>("dark");
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("pulsecraft-theme") as Theme | null;
+    const saved = (window.localStorage.getItem("postlok-theme") ||
+      window.localStorage.getItem("pulsecraft-theme")) as Theme | null;
     const initial: Theme = saved === "light" ? "light" : "dark";
     setTheme(initial);
     document.documentElement.classList.toggle("dark", initial === "dark");
@@ -27,7 +28,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const toggleTheme = () => {
     setTheme((prev) => {
       const next: Theme = prev === "dark" ? "light" : "dark";
-      window.localStorage.setItem("pulsecraft-theme", next);
+      window.localStorage.setItem("postlok-theme", next);
       document.documentElement.classList.toggle("dark", next === "dark");
       return next;
     });

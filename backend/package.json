@@ -1,11 +1,11 @@
 {
-  "name": "pulsecraft-backend",
+  "name": "postlok-backend",
   "version": "1.0.0",
   "private": true,
   "engines": {
     "node": ">=20.0.0"
   },
-  "description": "PulseCraft AI standalone Express + TypeScript backend API, FFmpeg 9:16 Reels engine, and autonomous scheduler",
+  "description": "PostLok standalone Express + TypeScript backend API, FFmpeg 9:16 Reels engine, and multi-platform scheduler",
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",

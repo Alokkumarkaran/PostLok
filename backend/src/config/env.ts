@@ -21,6 +21,28 @@ export const serverEnv = {
   get facebookPageAccessToken(): string {
     return process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim() || "";
   },
+  get instagramAccountId(): string {
+    return process.env.INSTAGRAM_ACCOUNT_ID?.trim() || "";
+  },
+  get instagramAccessToken(): string {
+    return process.env.INSTAGRAM_ACCESS_TOKEN?.trim() || "";
+  },
+  get youtubeClientId(): string {
+    return process.env.YOUTUBE_CLIENT_ID?.trim() || "";
+  },
+  get youtubeClientSecret(): string {
+    return process.env.YOUTUBE_CLIENT_SECRET?.trim() || "";
+  },
+  get youtubeRefreshToken(): string {
+    return process.env.YOUTUBE_REFRESH_TOKEN?.trim() || "";
+  },
+  get publicBackendUrl(): string {
+    return (
+      process.env.PUBLIC_BACKEND_URL?.trim() ||
+      process.env.RENDER_EXTERNAL_URL?.trim() ||
+      ""
+    ).replace(/\/+$/, "");
+  },
   get cronSecret(): string {
     return process.env.CRON_SECRET?.trim() || "";
   },

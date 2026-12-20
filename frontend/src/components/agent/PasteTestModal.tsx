@@ -26,7 +26,7 @@ export function PasteTestModal({ open, onClose, onSubmit }: PasteTestModalProps)
 
   const handleRun = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim()) return;
+    if (!text.trim() && !originalUrl.trim()) return;
     setRunning(true);
     try {
       await onSubmit({
@@ -36,6 +36,7 @@ export function PasteTestModal({ open, onClose, onSubmit }: PasteTestModalProps)
         originalUrl: originalUrl.trim() || undefined,
       });
       setText("");
+      setOriginalUrl("");
       onClose();
     } finally {
       setRunning(false);
@@ -95,27 +96,26 @@ export function PasteTestModal({ open, onClose, onSubmit }: PasteTestModalProps)
 
           <div>
             <label className="mb-1 block text-xs text-[var(--text-secondary)]">
-              Original Post Content
+              Specific Post / Video URL (100% Free Auto-Extract: YouTube, X, Reddit, Bluesky)
             </label>
-            <textarea
-              required
-              rows={6}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder="Paste any public post (or an ad/promo post to test the noise filter)..."
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 p-3 text-sm leading-relaxed outline-none focus:border-indigo-500"
+            <input
+              value={originalUrl}
+              onChange={(e) => setOriginalUrl(e.target.value)}
+              placeholder="https://youtube.com/watch?v=... or https://x.com/.../status/..."
+              className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
             />
           </div>
 
           <div>
             <label className="mb-1 block text-xs text-[var(--text-secondary)]">
-              Original URL (optional)
+              Original Post Content (optional if URL provided above)
             </label>
-            <input
-              value={originalUrl}
-              onChange={(e) => setOriginalUrl(e.target.value)}
-              placeholder="https://..."
-              className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+            <textarea
+              rows={5}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Leave blank to auto-fetch from the URL above, or paste any post text directly..."
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 p-3 text-sm leading-relaxed outline-none focus:border-indigo-500"
             />
           </div>
 
@@ -129,7 +129,7 @@ export function PasteTestModal({ open, onClose, onSubmit }: PasteTestModalProps)
             </button>
             <button
               type="submit"
-              disabled={running || !text.trim()}
+              disabled={running || (!text.trim() && !originalUrl.trim())}
               className="flex min-h-[44px] items-center gap-2 rounded-xl bg-indigo-600 px-5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
             >
               {running ? (

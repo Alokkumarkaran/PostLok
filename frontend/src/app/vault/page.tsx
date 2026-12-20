@@ -16,7 +16,8 @@ import {
 import { useToast } from "@frontend/components/layout/ToastProvider";
 import { ComparisonModal } from "@frontend/components/vault/ComparisonModal";
 import { apiFetch, mediaUrl } from "@frontend/lib/apiClient";
-import type { GeneratedPostDTO } from "@shared/types";
+import type { PublishTargetPlatform } from "@shared/constants";
+import type { GeneratedPostDTO, PlatformPublishOutcome } from "@shared/types";
 
 export default function VaultPage() {
   const { toast } = useToast();
@@ -91,28 +92,57 @@ export default function VaultPage() {
     toast({ title: "Copied post to clipboard", kind: "success" });
   };
 
-  const handlePublish = async (id: string, scheduledFor?: string) => {
+  const handlePublish = async (
+    id: string,
+    scheduledFor?: string,
+    platforms: PublishTargetPlatform[] = ["facebook"]
+  ) => {
     const res = await apiFetch(`/api/vault/${id}/publish`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(scheduledFor ? { scheduledFor } : {}),
+      body: JSON.stringify({
+        ...(scheduledFor ? { scheduledFor } : {}),
+        platforms,
+      }),
     });
-    const data = await res.json();
+    const data = (await res.json()) as {
+      post?: GeneratedPostDTO;
+      outcomes?: PlatformPublishOutcome[];
+      error?: string;
+      publishResult?: { platformPostId?: string };
+    };
+    if (data.post) {
+      setPosts((prev) => prev.map((p) => (p._id === id ? data.post! : p)));
+      if (selectedPost?._id === id) setSelectedPost(data.post);
+    }
     if (!res.ok) {
       toast({
-        title: "Facebook publish failed",
+        title: "Publish failed",
         description: data.error,
         kind: "error",
       });
       return;
     }
 
-    setPosts((prev) => prev.map((p) => (p._id === id ? data.post : p)));
-    if (selectedPost?._id === id) setSelectedPost(data.post);
+    const summary = Array.isArray(data.outcomes)
+      ? data.outcomes
+          .map((o) =>
+            o.ok
+              ? `${o.platform.toUpperCase()}: Posted`
+              : `${o.platform.toUpperCase()}: ${o.error || "Failed"}`
+          )
+          .join(" · ")
+      : `Post ID: ${data.publishResult?.platformPostId}`;
+    const anyFailed = data.outcomes?.some((o) => !o.ok);
+
     toast({
-      title: scheduledFor ? "Scheduled on Facebook Page" : "Published to Facebook Page",
-      description: `Post ID: ${data.publishResult?.platformPostId}`,
-      kind: "success",
+      title: scheduledFor
+        ? "Scheduled on Facebook Page"
+        : anyFailed
+          ? "Published with partial warnings"
+          : "Published Successfully",
+      description: summary,
+      kind: anyFailed ? "info" : "success",
     });
   };
 
@@ -215,6 +245,7 @@ export default function VaultPage() {
           <option value="all">All Platforms</option>
           <option value="facebook">Facebook</option>
           <option value="instagram">Instagram</option>
+          <option value="youtube">YouTube</option>
           <option value="linkedin">LinkedIn</option>
           <option value="x">X</option>
         </select>
@@ -327,6 +358,29 @@ export default function VaultPage() {
                   <span>·</span>
                   <span>{post.analytics?.estimatedDwellSeconds ?? 25}s dwell</span>
                 </div>
+
+                {post.publishResults && Object.keys(post.publishResults).length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(["facebook", "instagram", "youtube"] as const).map((plat) => {
+                      const entry = post.publishResults?.[plat];
+                      if (!entry) return null;
+                      return (
+                        <span
+                          key={plat}
+                          title={entry.error || entry.postUrl || entry.status}
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                            entry.status === "posted" || entry.status === "scheduled"
+                              ? "bg-emerald-500/15 text-emerald-400"
+                              : "bg-rose-500/15 text-rose-400"
+                          }`}
+                        >
+                          {plat === "facebook" ? "FB" : plat === "instagram" ? "IG" : "YT"}:{" "}
+                          {entry.status}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--border-subtle)] pt-3">
@@ -343,7 +397,7 @@ export default function VaultPage() {
                   {post.imageUrl ? (
                     <a
                       href={mediaUrl(post.imageUrl)}
-                      download={`pulsecraft-${post._id}.png`}
+                      download={`postlok-${post._id}.png`}
                       title="Download PNG"
                       className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     >

@@ -10,6 +10,14 @@ import {
   verifyFacebookConnection,
 } from "../services/facebookPublisher";
 import { isCloudflareImageConfigured } from "../services/imageService";
+import {
+  isInstagramConfigured,
+  verifyInstagramConnection,
+} from "../services/instagramPublisher";
+import {
+  isYouTubeConfigured,
+  verifyYouTubeConnection,
+} from "../services/youtubePublisher";
 import { AI_MODELS } from "../shared/constants";
 import type { IntegrationHealth } from "../shared/types";
 import { asyncHandler } from "../utils/apiHelpers";
@@ -24,7 +32,7 @@ healthRouter.get(
       // Public liveness ping only (for Render/Docker health checks) — hides integration details until authenticated
       return res.json({
         status: "ok",
-        service: "pulsecraft-backend",
+        service: "postlok-backend",
       });
     }
 
@@ -60,9 +68,14 @@ healthRouter.get(
           : "demo-fallback";
 
     const fb = isFacebookConfigured();
+    const ig = isInstagramConfigured();
+    const yt = isYouTubeConfigured();
     const cloudflareImageConfigured = isCloudflareImageConfigured();
-    const liveMeta =
-      verifyMeta && fb.configured ? await verifyFacebookConnection() : undefined;
+    const [liveMeta, liveInstagram, liveYouTube] = await Promise.all([
+      verifyMeta && fb.configured ? verifyFacebookConnection() : Promise.resolve(undefined),
+      verifyMeta && ig.configured ? verifyInstagramConnection() : Promise.resolve(undefined),
+      verifyMeta && yt.configured ? verifyYouTubeConnection() : Promise.resolve(undefined),
+    ]);
 
     const cronConfigured = Boolean(
       process.env.CRON_SECRET?.trim() &&
@@ -112,6 +125,29 @@ healthRouter.get(
           ? "Meta Graph API v26.0 Page credentials configured."
           : "Set FACEBOOK_PAGE_ID and FACEBOOK_PAGE_ACCESS_TOKEN for 1-click Page publishing & scheduling.",
         liveVerification: liveMeta,
+      },
+      instagram: {
+        configured: ig.configured,
+        accountIdPresent: ig.accountIdPresent,
+        viaLinkedFacebookPage: ig.viaLinkedFacebookPage,
+        mediaPublicUrlReady: ig.mediaPublicUrlReady,
+        message: ig.configured
+          ? ig.mediaPublicUrlReady
+            ? "Instagram Business/Reels Graph API ready."
+            : "Instagram linked, but set IMAGE_STORAGE_PROVIDER=cloudinary or PUBLIC_BACKEND_URL=https://... so Instagram can fetch media."
+          : "Link an Instagram Professional account to FACEBOOK_PAGE_ID or set INSTAGRAM_ACCOUNT_ID + INSTAGRAM_ACCESS_TOKEN.",
+        liveVerification: liveInstagram,
+      },
+      youtube: {
+        configured: yt.configured,
+        clientIdPresent: yt.clientIdPresent,
+        clientSecretPresent: yt.clientSecretPresent,
+        refreshTokenPresent: yt.refreshTokenPresent,
+        privacyStatus: yt.privacyStatus,
+        message: yt.configured
+          ? `YouTube Data API v3 ready (${yt.privacyStatus} Shorts uploads).`
+          : "Set YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, and YOUTUBE_REFRESH_TOKEN for free YouTube Shorts uploads.",
+        liveVerification: liveYouTube,
       },
       cron: {
         configured: cronConfigured,

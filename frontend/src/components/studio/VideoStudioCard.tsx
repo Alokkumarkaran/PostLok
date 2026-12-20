@@ -20,8 +20,10 @@ import {
   CAPTION_STYLES,
   VIDEO_MOTION_STYLES,
   type CaptionStyle,
+  type PublishTargetPlatform,
   type VideoMotionStyle,
 } from "@shared/constants";
+import { PlatformPublishSelector } from "@frontend/components/shared/PlatformPublishSelector";
 import type { GeneratedPostDTO, VideoSceneDTO } from "@shared/types";
 import { apiFetch, mediaUrl } from "@frontend/lib/apiClient";
 
@@ -33,9 +35,14 @@ export interface ReelRenderStatus {
 
 interface VideoStudioCardProps {
   post: GeneratedPostDTO;
+  selectedPlatforms?: PublishTargetPlatform[];
+  onSelectedPlatformsChange?: (platforms: PublishTargetPlatform[]) => void;
   onVideoPlanChange?: (patch: Partial<GeneratedPostDTO>) => void;
   onRenderStatusChange?: (status: ReelRenderStatus) => void;
-  onPublishVideoToFacebook?: (videoUrl: string) => Promise<void>;
+  onPublishVideoToPlatforms?: (
+    videoUrl: string,
+    platforms: PublishTargetPlatform[]
+  ) => Promise<void>;
   onNotify?: (opts: {
     title: string;
     description?: string;
@@ -68,11 +75,20 @@ function buildFallbackScenes(post: GeneratedPostDTO): VideoSceneDTO[] {
 
 export function VideoStudioCard({
   post,
+  selectedPlatforms,
+  onSelectedPlatformsChange,
   onVideoPlanChange,
   onRenderStatusChange,
-  onPublishVideoToFacebook,
+  onPublishVideoToPlatforms,
   onNotify,
 }: VideoStudioCardProps) {
+  const [localPlatforms, setLocalPlatforms] = useState<PublishTargetPlatform[]>([
+    "facebook",
+    "instagram",
+    "youtube",
+  ]);
+  const activePlatforms = selectedPlatforms || localPlatforms;
+  const updatePlatforms = onSelectedPlatformsChange || setLocalPlatforms;
   const [motionStyle, setMotionStyle] = useState<VideoMotionStyle>(
     post.videoMotionStyle || "Ken Burns Cinematic Zoom"
   );
@@ -382,10 +398,10 @@ export function VideoStudioCard({
   };
 
   const handlePublishVideo = async () => {
-    if (!renderedVideoUrl || !onPublishVideoToFacebook) return;
+    if (!renderedVideoUrl || !onPublishVideoToPlatforms) return;
     setIsPublishingVideo(true);
     try {
-      await onPublishVideoToFacebook(renderedVideoUrl);
+      await onPublishVideoToPlatforms(renderedVideoUrl, activePlatforms);
     } finally {
       setIsPublishingVideo(false);
     }
@@ -504,31 +520,46 @@ export function VideoStudioCard({
             </span>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <a
-              href={mediaUrl(renderedVideoUrl)}
-              download={`pulsecraft-reel-9x16-${post._id}.mp4`}
-              className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:border-indigo-500/40"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Download 9:16 (.MP4)
-            </a>
+          <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/35 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Auto-Publish Targets (FB · IG · YouTube Shorts)
+              </span>
+              <PlatformPublishSelector
+                selected={activePlatforms}
+                onChange={updatePlatforms}
+                publishResults={post.publishResults}
+                hasVideo={Boolean(renderedVideoUrl)}
+                compact
+              />
+            </div>
 
-            {onPublishVideoToFacebook ? (
-              <button
-                type="button"
-                disabled={isPublishingVideo}
-                onClick={handlePublishVideo}
-                className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={mediaUrl(renderedVideoUrl)}
+                download={`postlok-reel-9x16-${post._id}.mp4`}
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:border-indigo-500/40"
               >
-                {isPublishingVideo ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Send className="h-3.5 w-3.5" />
-                )}
-                Publish MP4 Reel to FB Page
-              </button>
-            ) : null}
+                <Download className="h-3.5 w-3.5" />
+                Download 9:16 (.MP4)
+              </a>
+
+              {onPublishVideoToPlatforms ? (
+                <button
+                  type="button"
+                  disabled={isPublishingVideo}
+                  onClick={handlePublishVideo}
+                  className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                >
+                  {isPublishingVideo ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  Publish Reel ({activePlatforms.map((p) => p.toUpperCase()).join(" + ")})
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
       ) : (

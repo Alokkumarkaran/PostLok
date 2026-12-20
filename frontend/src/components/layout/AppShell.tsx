@@ -139,7 +139,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   if (pathname === "/login") {
-    return <AuthLoadingScreen message="Opening PulseCraft Studio..." />;
+    return <AuthLoadingScreen message="Opening PostLok Studio..." />;
   }
 
   const currentNav =
@@ -176,7 +176,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {!collapsed ? (
               <div className="min-w-0">
                 <span className="block truncate font-display text-sm font-bold tracking-tight">
-                  PulseCraft AI
+                  PostLok
                 </span>
                 <p className="truncate text-[11px] text-[var(--text-muted)]">
                   Autonomous Studio
@@ -355,7 +355,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Zap className="h-3.5 w-3.5" />
               </div>
               <span className="font-display text-sm font-bold tracking-tight">
-                PulseCraft
+                PostLok
               </span>
             </Link>
 
@@ -473,7 +473,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <Zap className="h-4 w-4" />
                   </div>
                   <span className="font-display text-sm font-bold">
-                    PulseCraft AI
+                    PostLok
                   </span>
                 </div>
                 <button

@@ -1,5 +1,8 @@
 import mongoose, { Schema, type Document, type Model } from "mongoose";
-import type { ContentLanguage } from "../shared/constants";
+import type {
+  ContentLanguage,
+  PublishTargetPlatform,
+} from "../shared/constants";
 
 export type LiveAutomationStage =
   | "idle"
@@ -20,6 +23,7 @@ export interface IAutomationConfig extends Document {
   targetTone: string;
   highInteractionMode: boolean;
   forceAutoPublish: boolean;
+  publishPlatforms: PublishTargetPlatform[];
   autoGenerateReels: boolean;
   maxPostsPerRun: number;
   isRunning: boolean;
@@ -47,6 +51,11 @@ const AutomationConfigSchema = new Schema<IAutomationConfig>(
     targetTone: { type: String, default: "Sharp & Conversational" },
     highInteractionMode: { type: Boolean, default: true },
     forceAutoPublish: { type: Boolean, default: true },
+    publishPlatforms: {
+      type: [String],
+      enum: ["facebook", "instagram", "youtube"],
+      default: ["facebook"],
+    },
     autoGenerateReels: { type: Boolean, default: true },
     maxPostsPerRun: { type: Number, default: 2, min: 1, max: 10 },
     isRunning: { type: Boolean, default: false },

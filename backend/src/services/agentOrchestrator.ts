@@ -7,6 +7,7 @@ import {
   type AspectRatio,
   type ContentLanguage,
   type ImageStyle,
+  type PublishTargetPlatform,
   type SocialPlatform,
   type WatchlistPlatform,
 } from "../shared/constants";
@@ -22,17 +23,20 @@ import {
 import { BrandVoice } from "../models/BrandVoice";
 import { GeneratedPost } from "../models/GeneratedPost";
 import { TrackedSource, type ITrackedSource } from "../models/TrackedSource";
-import {
-  isFacebookConfigured,
-  publishToFacebookPage,
-  publishVideoToFacebookPage,
-} from "./facebookPublisher";
 import { renderReelMp4WithFfmpeg } from "./ffmpegVideoService";
 import {
   generateStoryboardVisuals,
   generateVisualForPost,
 } from "./imageService";
-import { fetchPostsForSource, type ScrapedPostItem } from "./scraperService";
+import {
+  normalizePublishPlatforms,
+  publishPostToPlatforms,
+} from "./multiPlatformPublisher";
+import {
+  extractSinglePostFromUrl,
+  fetchPostsForSource,
+  type ScrapedPostItem,
+} from "./scraperService";
 import {
   generateHumanPost,
   polishPostForMaxInteraction,
@@ -241,6 +245,7 @@ export async function rewriteAndQueueAnalyzedPost(params: {
   targetLanguage?: ContentLanguage;
   targetTone?: string;
   autoPublish: boolean;
+  publishPlatforms?: PublishTargetPlatform[];
   autoGenerateReels?: boolean;
   highInteractionPolish?: boolean;
   freshRotationNote?: string;
@@ -388,66 +393,6 @@ export async function rewriteAndQueueAnalyzedPost(params: {
     }
   }
 
-  let status: "ready" | "posted" = "ready";
-  let publishedPlatformPostId: string | null = null;
-  let autoPublished = false;
-
-  if (params.autoPublish && params.targetPlatform === "facebook") {
-    await reportLiveProgress(
-      "publishing",
-      95,
-      videoUrl
-        ? "Stage 6/6: Auto-posting 9:16 MP4 Reel to your Facebook Page..."
-        : "Stage 5/5: Auto-posting to your Facebook Page..."
-    );
-    const fb = isFacebookConfigured();
-    if (fb.configured) {
-      try {
-        const message = [
-          generated.hookLine,
-          generated.postBody,
-          generated.engagementCta,
-          generated.hashtags.join(" "),
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-
-        let pubRes;
-        if (videoLocalPath) {
-          const mp4Buf = await fs.readFile(videoLocalPath);
-          pubRes = await publishVideoToFacebookPage({
-            videoBuffer: mp4Buf,
-            filename: path.basename(videoLocalPath),
-            mimeType: "video/mp4",
-            description: message,
-            title: generated.hookLine,
-          });
-        } else {
-          pubRes = await publishToFacebookPage({
-            message,
-            imageUrl: imageUrl || undefined,
-          });
-        }
-
-        status = "posted";
-        publishedPlatformPostId = pubRes.platformPostId;
-        autoPublished = true;
-        params.addLog(
-          "info",
-          `Auto-published ${videoLocalPath ? "MP4 Reel Video" : "post"} to Facebook Page (ID: ${pubRes.platformPostId}).`
-        );
-      } catch (pubErr) {
-        const msg = pubErr instanceof Error ? pubErr.message : "Publish failed";
-        params.addLog("warn", `Auto-publish failed, queued as ready: ${msg}`);
-      }
-    } else {
-      params.addLog(
-        "warn",
-        "Auto-publish enabled on source, but Meta credentials are not configured; queued in Vault as ready."
-      );
-    }
-  }
-
   const savedPost = await GeneratedPost.create({
     origin: "agent",
     sourcePostId: params.analyzedDocId,
@@ -479,11 +424,66 @@ export async function rewriteAndQueueAnalyzedPost(params: {
     narrationScript: generated.videoPlan.narrationScript,
     audioMood: generated.videoPlan.audioMood,
     videoScenes: resolvedVideoScenes,
+    youtubeTitle: generated.youtubeTitle,
+    youtubeDescription: generated.youtubeDescription,
+    youtubeTags: generated.youtubeTags,
+    instagramHashtags: generated.instagramHashtags,
     analytics: generated.analytics,
-    status,
-    publishedPlatformPostId,
+    status: "ready",
+    publishedPlatformPostId: null,
     isFavorite: false,
   });
+
+  let autoPublished = false;
+  const targetPlatforms = normalizePublishPlatforms(params.publishPlatforms, [
+    "facebook",
+  ]);
+
+  if (params.autoPublish && targetPlatforms.length > 0) {
+    const platLabels = targetPlatforms.map((p) => p.toUpperCase()).join(" + ");
+    await reportLiveProgress(
+      "publishing",
+      95,
+      videoUrl
+        ? `Stage 6/6: Auto-posting 9:16 MP4 Reel to ${platLabels}...`
+        : `Stage 5/5: Auto-posting to ${platLabels}...`
+    );
+
+    try {
+      const uploadedVideo = videoLocalPath
+        ? {
+            buffer: await fs.readFile(videoLocalPath),
+            filename: path.basename(videoLocalPath),
+            mimeType: "video/mp4",
+          }
+        : undefined;
+
+      const { outcomes, anySucceeded } = await publishPostToPlatforms({
+        post: savedPost,
+        platforms: targetPlatforms,
+        uploadedVideo,
+      });
+
+      autoPublished = anySucceeded;
+
+      for (const out of outcomes) {
+        if (out.ok) {
+          params.addLog(
+            "info",
+            `Auto-published to ${out.platform.toUpperCase()} (${out.postUrl || out.platformPostId}).`
+          );
+        } else {
+          params.addLog(
+            "warn",
+            `${out.platform.toUpperCase()} auto-publish skipped/failed: ${out.error}`
+          );
+        }
+      }
+    } catch (pubErr) {
+      const msg = pubErr instanceof Error ? pubErr.message : "Publish failed";
+      params.addLog("warn", `Auto-publish failed, queued as ready: ${msg}`);
+    }
+  }
 
   await AnalyzedSourcePost.findByIdAndUpdate(params.analyzedDocId, {
     $set: {
@@ -546,6 +546,7 @@ export async function runAgentPipeline(options: {
   highInteractionMode?: boolean;
   maxPostsPerRun?: number;
   forceAutoPublish?: boolean;
+  publishPlatforms?: PublishTargetPlatform[];
   autoGenerateReels?: boolean;
   targetLanguage?: ContentLanguage;
   targetTone?: string;
@@ -589,19 +590,45 @@ export async function runAgentPipeline(options: {
   let hadError = false;
 
   try {
-    // Mode A: Instant "Test with Pasted Post" full 4-stage pipeline
+    // Mode A: Instant "Test with Pasted Post or URL" full pipeline
     if (options.pastedPost) {
-      addLog("info", `Running full 4-stage pipeline on pasted ${options.pastedPost.platform} post.`);
+      let resolvedPlatform = options.pastedPost.platform;
+      let resolvedText = options.pastedPost.text?.trim() || "";
+      let resolvedUrl = options.pastedPost.originalUrl?.trim() || "";
+      let resolvedSourceName = options.pastedPost.sourceName || "Pasted Competitor Post";
+      let resolvedMetrics = { likes: 0, comments: 0, shares: 0, views: 0 };
+
+      if (!resolvedText && resolvedUrl) {
+        addLog("info", `Extracting post from URL: ${resolvedUrl}`);
+        const extracted = await extractSinglePostFromUrl(resolvedUrl);
+        resolvedPlatform = extracted.platform;
+        resolvedText = extracted.text;
+        resolvedUrl = extracted.url;
+        resolvedMetrics = extracted.metrics;
+        if (!options.pastedPost.sourceName && extracted.authorName) {
+          resolvedSourceName = extracted.authorName;
+        }
+        addLog(
+          "info",
+          `Extracted ${resolvedPlatform} post (${resolvedText.length} chars) via ${extracted.provider}.`
+        );
+      }
+
+      if (!resolvedText) {
+        throw new Error("Please paste post text or a valid public post URL.");
+      }
+
+      addLog("info", `Running full pipeline on ${resolvedPlatform} post.`);
 
       let source = await TrackedSource.findOne({
-        platform: options.pastedPost.platform,
+        platform: resolvedPlatform,
         handle: "manual-paste-inbox",
       });
       if (!source) {
         source = await TrackedSource.create({
-          name: options.pastedPost.sourceName || "Pasted Competitor Post",
-          platform: options.pastedPost.platform,
-          profileUrl: options.pastedPost.originalUrl || "https://pulsecraft.local/paste",
+          name: resolvedSourceName,
+          platform: resolvedPlatform,
+          profileUrl: resolvedUrl || "https://postlok.local/paste",
           handle: "manual-paste-inbox",
           category: "Manual Test",
           isActive: false,
@@ -613,7 +640,7 @@ export async function runAgentPipeline(options: {
 
       const externalPostId = `paste-${crypto
         .createHash("sha256")
-        .update(options.pastedPost.text.trim())
+        .update(resolvedText)
         .digest("hex")
         .slice(0, 16)}-${Date.now()}`;
 
@@ -621,19 +648,20 @@ export async function runAgentPipeline(options: {
       newPostsFound = 1;
 
       const analysis = await analyzeRawPostWithGemini({
-        platform: options.pastedPost.platform,
-        originalText: options.pastedPost.text,
+        platform: resolvedPlatform,
+        originalText: resolvedText,
+        metrics: resolvedMetrics,
       });
 
       const isNoise = analysis.isNoiseOrAd;
       const analyzedDoc = await AnalyzedSourcePost.create({
         sourceId: source._id,
-        platform: options.pastedPost.platform,
+        platform: resolvedPlatform,
         externalPostId,
-        originalUrl: options.pastedPost.originalUrl || "",
-        originalText: options.pastedPost.text.trim(),
+        originalUrl: resolvedUrl,
+        originalText: resolvedText,
         publishedAt: new Date(),
-        metrics: { likes: 0, comments: 0, shares: 0, views: 0 },
+        metrics: resolvedMetrics,
         agentAnalysis: analysis,
         pipelineStatus: isNoise ? "skipped_noise" : "analyzed",
       });
@@ -647,22 +675,26 @@ export async function runAgentPipeline(options: {
         postsSkippedNoise += 1;
         addLog("warn", "Post flagged as ad/noise during Stage 2 triage.");
       } else {
-        await rewriteAndQueueAnalyzedPost({
+        const res = await rewriteAndQueueAnalyzedPost({
           analyzedDocId: String(analyzedDoc._id),
           originalText: analyzedDoc.originalText,
           analysis,
           targetPlatform: mapWatchlistToTargetPlatform(
-            options.pastedPost.platform,
+            resolvedPlatform,
             Boolean(options.forceAutoPublish)
           ),
           targetLanguage: options.targetLanguage,
           targetTone: options.targetTone,
           autoPublish: Boolean(options.forceAutoPublish),
+          publishPlatforms: normalizePublishPlatforms(options.publishPlatforms, [
+            "facebook",
+          ]),
           autoGenerateReels: options.autoGenerateReels ?? true,
           highInteractionPolish: options.highInteractionMode ?? true,
           addLog,
         });
         postsGenerated += 1;
+        if (res.autoPublished) postsAutoPublished += 1;
       }
 
       await TrackedSource.findByIdAndUpdate(source._id, {
@@ -926,6 +958,10 @@ export async function runAgentPipeline(options: {
               targetLanguage: options.targetLanguage,
               targetTone: options.targetTone,
               autoPublish: candidate.shouldPublish,
+              publishPlatforms:
+                source.publishPlatforms && source.publishPlatforms.length > 0
+                  ? normalizePublishPlatforms(source.publishPlatforms, ["facebook"])
+                  : normalizePublishPlatforms(options.publishPlatforms, ["facebook"]),
               autoGenerateReels: options.autoGenerateReels ?? true,
               highInteractionPolish: options.highInteractionMode ?? true,
               freshRotationNote: candidate.freshRotationNote,
@@ -961,7 +997,7 @@ export async function runAgentPipeline(options: {
     await reportLiveProgress(
       finalStatus === "failed" ? "failed" : "completed",
       100,
-      `Done: ${postsGenerated} rewritten, ${postsAutoPublished} auto-posted to Facebook.`
+      `Done: ${postsGenerated} rewritten, ${postsAutoPublished} auto-posted.`
     );
 
     const updatedLog = await AgentRunLog.findByIdAndUpdate(

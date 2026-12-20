@@ -16,7 +16,12 @@ import {
   recordManualRunTimestamp,
   updateAutomationConfig,
 } from "../services/automationScheduler";
-import type { ContentLanguage, WatchlistPlatform } from "../shared/constants";
+import type {
+  ContentLanguage,
+  PublishTargetPlatform,
+  WatchlistPlatform,
+} from "../shared/constants";
+import { normalizePublishPlatforms } from "../services/multiPlatformPublisher";
 import { asyncHandler, sendApiError } from "../utils/apiHelpers";
 
 export const agentRouter = Router();
@@ -79,6 +84,7 @@ agentRouter.get(
           targetTone: "Sharp & Conversational",
           highInteractionMode: true,
           forceAutoPublish: true,
+          publishPlatforms: ["facebook"],
           autoGenerateReels: true,
           maxPostsPerRun: 2,
           isRunning: false,
@@ -117,6 +123,7 @@ agentRouter.patch(
       targetTone?: string;
       highInteractionMode?: boolean;
       forceAutoPublish?: boolean;
+      publishPlatforms?: PublishTargetPlatform[];
       autoGenerateReels?: boolean;
       maxPostsPerRun?: number;
     };
@@ -251,6 +258,7 @@ agentRouter.post("/run", async (req, res) => {
       highInteractionMode?: boolean;
       maxPostsPerRun?: number;
       forceAutoPublish?: boolean;
+      publishPlatforms?: PublishTargetPlatform[];
       autoGenerateReels?: boolean;
       targetLanguage?: ContentLanguage;
       targetTone?: string;
@@ -262,10 +270,14 @@ agentRouter.post("/run", async (req, res) => {
       };
     };
 
-    if (body.pastedPost && !body.pastedPost.text?.trim()) {
+    if (
+      body.pastedPost &&
+      !body.pastedPost.text?.trim() &&
+      !body.pastedPost.originalUrl?.trim()
+    ) {
       return res
         .status(400)
-        .json({ error: "Please paste post text to run the agent test." });
+        .json({ error: "Please paste post text or a post URL to run the agent." });
     }
 
     if (!body.pastedPost && isMongoConfigured()) {
@@ -289,12 +301,21 @@ agentRouter.post("/run", async (req, res) => {
       }
     }
 
+    const savedCfg = isMongoConfigured()
+      ? await getOrCreateAutomationConfig().catch(() => null)
+      : null;
+    const effectivePlatforms = normalizePublishPlatforms(
+      body.publishPlatforms ?? savedCfg?.publishPlatforms,
+      ["facebook"]
+    );
+
     const log = await runAgentPipeline({
       triggerType: "manual",
       sourceId: body.sourceId,
       highInteractionMode: body.highInteractionMode ?? true,
       maxPostsPerRun: body.maxPostsPerRun,
       forceAutoPublish: body.forceAutoPublish,
+      publishPlatforms: effectivePlatforms,
       autoGenerateReels: body.autoGenerateReels ?? true,
       targetLanguage: body.targetLanguage,
       targetTone: body.targetTone,
@@ -305,7 +326,7 @@ agentRouter.post("/run", async (req, res) => {
       await recordManualRunTimestamp(
         `Manual: ${log?.status ?? "completed"} · New: ${
           log?.newPostsFound ?? 0
-        } · Rewritten: ${log?.postsGenerated ?? 0} · FB Posted: ${
+        } · Rewritten: ${log?.postsGenerated ?? 0} · Auto-Posted: ${
           log?.postsAutoPublished ?? 0
         }`
       ).catch(() => {});
@@ -351,6 +372,7 @@ agentRouter.post(
       isActive?: boolean;
       autoRewrite?: boolean;
       autoPublish?: boolean;
+      publishPlatforms?: PublishTargetPlatform[];
       minWorthinessScore?: number;
       checkIntervalHours?: number;
     };
@@ -421,6 +443,13 @@ agentRouter.post(
       isActive: body.isActive ?? true,
       autoRewrite: body.autoRewrite ?? true,
       autoPublish: body.autoPublish ?? false,
+      ...(Array.isArray(body.publishPlatforms)
+        ? {
+            publishPlatforms: normalizePublishPlatforms(body.publishPlatforms, [
+              "facebook",
+            ]),
+          }
+        : {}),
       minWorthinessScore: Math.max(
         0,
         Math.min(100, Number(body.minWorthinessScore ?? 70))
@@ -450,6 +479,12 @@ agentRouter.patch(
     }
     if (typeof body.autoPublish === "boolean") {
       allowedPatch.autoPublish = body.autoPublish;
+    }
+    if (Array.isArray(body.publishPlatforms)) {
+      allowedPatch.publishPlatforms = normalizePublishPlatforms(
+        body.publishPlatforms,
+        ["facebook"]
+      );
     }
     if (typeof body.minWorthinessScore === "number") {
       allowedPatch.minWorthinessScore = Math.max(

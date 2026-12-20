@@ -8,14 +8,14 @@ export interface StudioJobProgress {
 }
 
 declare global {
-  var _pulseCraftStudioJobs: Map<string, StudioJobProgress> | undefined;
+  var _postLokStudioJobs: Map<string, StudioJobProgress> | undefined;
 }
 
 function getStore(): Map<string, StudioJobProgress> {
-  if (!global._pulseCraftStudioJobs) {
-    global._pulseCraftStudioJobs = new Map<string, StudioJobProgress>();
+  if (!global._postLokStudioJobs) {
+    global._postLokStudioJobs = new Map<string, StudioJobProgress>();
   }
-  return global._pulseCraftStudioJobs;
+  return global._postLokStudioJobs;
 }
 
 export function setStudioJobProgress(

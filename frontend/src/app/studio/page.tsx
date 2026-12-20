@@ -27,11 +27,14 @@ import {
   type ReelRenderStatus,
 } from "@frontend/components/studio/VideoStudioCard";
 import { VisualStudioCard } from "@frontend/components/studio/VisualStudioCard";
-import { AI_MODELS } from "@shared/constants";
+import { PlatformPublishSelector } from "@frontend/components/shared/PlatformPublishSelector";
+import { AI_MODELS, type PublishTargetPlatform } from "@shared/constants";
 import { apiFetch } from "@frontend/lib/apiClient";
 import type {
   BrandVoiceDTO,
+  ExtractedUrlPostDTO,
   GeneratedPostDTO,
+  PlatformPublishOutcome,
   RefineAction,
   StudioGenerateInput,
 } from "@shared/types";
@@ -39,6 +42,7 @@ import type {
 const DEFAULT_INPUT: StudioGenerateInput = {
   mode: "idea",
   inputRaw: "",
+  postUrl: "",
   platform: "facebook",
   language: "English",
   tone: "Sharp & Conversational",
@@ -64,12 +68,20 @@ function StudioWorkspaceInner() {
   const [vaultCounts, setVaultCounts] = useState({ total: 0, ready: 0, posted: 0 });
   const [activePost, setActivePost] = useState<GeneratedPostDTO | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isExtractingUrl, setIsExtractingUrl] = useState(false);
+  const [extractedSource, setExtractedSource] =
+    useState<ExtractedUrlPostDTO | null>(null);
   const [progressStep, setProgressStep] = useState(0);
   const [isRefining, setIsRefining] = useState(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [highlightedKeyword, setHighlightedKeyword] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [publishPlatforms, setPublishPlatforms] = useState<PublishTargetPlatform[]>([
+    "facebook",
+    "instagram",
+    "youtube",
+  ]);
   const [reelStatus, setReelStatus] = useState<ReelRenderStatus>({
     stage: "idle",
     progress: 0,
@@ -119,8 +131,55 @@ function StudioWorkspaceInner() {
       .catch(() => {});
   }, [postIdFromUrl]);
 
+  const handleExtractUrl = async (url: string) => {
+    if (!url.trim()) return;
+    setIsExtractingUrl(true);
+    try {
+      const res = await apiFetch("/api/studio/extract-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: url.trim() }),
+      });
+      const data = (await res.json()) as {
+        extracted?: ExtractedUrlPostDTO;
+        error?: string;
+      };
+      if (!res.ok || !data.extracted) {
+        throw new Error(data.error || "Could not extract post from link.");
+      }
+      setExtractedSource(data.extracted);
+      setInput((prev) => ({
+        ...prev,
+        inputRaw: data.extracted!.text,
+        postUrl: data.extracted!.url,
+      }));
+      if (data.extracted.analysis?.extractedKeywords?.length && !customKeywordsText.trim()) {
+        setCustomKeywordsText(data.extracted.analysis.extractedKeywords.join(", "));
+      }
+      toast({
+        title: `Extracted ${data.extracted.platform.toUpperCase()} post`,
+        description: data.extracted.analysis
+          ? `Worthiness ${data.extracted.analysis.worthinessScore}/100 · ${data.extracted.analysis.coreTopic}`
+          : `Loaded ${data.extracted.text.length} chars via ${data.extracted.provider}`,
+        kind: "success",
+      });
+    } catch (err) {
+      toast({
+        title: "Link extraction failed",
+        description: err instanceof Error ? err.message : "Could not read link",
+        kind: "error",
+      });
+    } finally {
+      setIsExtractingUrl(false);
+    }
+  };
+
   const handleGenerate = async () => {
-    if (!input.inputRaw.trim()) return;
+    const hasPayload =
+      input.mode === "url"
+        ? Boolean(input.postUrl?.trim() || input.inputRaw.trim())
+        : Boolean(input.inputRaw.trim());
+    if (!hasPayload) return;
     setIsGenerating(true);
     setProgressStep(0);
     setHighlightedKeyword(null);
@@ -181,6 +240,9 @@ function StudioWorkspaceInner() {
 
       setProgressStep(5);
       setActivePost(data.post);
+      if (data.extractedSource) {
+        setExtractedSource(data.extractedSource as ExtractedUrlPostDTO);
+      }
       if (data.savedToDatabase) {
         setVaultCounts((c) => ({ ...c, total: c.total + 1, ready: c.ready + 1 }));
       }
@@ -281,7 +343,17 @@ function StudioWorkspaceInner() {
 
   const handleUpdateFields = (
     patch: Partial<
-      Pick<GeneratedPostDTO, "hookLine" | "postBody" | "engagementCta" | "hashtags">
+      Pick<
+        GeneratedPostDTO,
+        | "hookLine"
+        | "postBody"
+        | "engagementCta"
+        | "hashtags"
+        | "youtubeTitle"
+        | "youtubeDescription"
+        | "youtubeTags"
+        | "instagramHashtags"
+      >
     >
   ) => {
     if (!activePost) return;
@@ -369,7 +441,18 @@ function StudioWorkspaceInner() {
     }
   };
 
-  const handlePublishToFacebook = async () => {
+  const summarizeOutcomes = (outcomes?: PlatformPublishOutcome[]): string => {
+    if (!Array.isArray(outcomes) || outcomes.length === 0) return "";
+    return outcomes
+      .map((o) =>
+        o.ok
+          ? `${o.platform.toUpperCase()}: Posted`
+          : `${o.platform.toUpperCase()}: ${o.error || "Failed"}`
+      )
+      .join(" · ");
+  };
+
+  const handlePublishToPlatforms = async () => {
     if (!activePost) return;
     setIsPublishing(true);
     try {
@@ -382,21 +465,29 @@ function StudioWorkspaceInner() {
       const res = await apiFetch(`/api/vault/${targetId}/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify({ platforms: publishPlatforms }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Facebook publish failed");
+      const data = (await res.json()) as {
+        post?: GeneratedPostDTO;
+        outcomes?: PlatformPublishOutcome[];
+        error?: string;
+      };
+      if (data.post) setActivePost(data.post);
+      if (!res.ok) throw new Error(data.error || "Publish failed");
 
-      setActivePost(data.post);
       setVaultCounts((c) => ({ ...c, posted: c.posted + 1 }));
+      const summary = summarizeOutcomes(data.outcomes);
+      const anyFailed = data.outcomes?.some((o) => !o.ok);
       toast({
-        title: "Published to Facebook Page",
-        description: `Post ID: ${data.publishResult?.platformPostId}`,
-        kind: "success",
+        title: anyFailed
+          ? "Published with partial warnings"
+          : "Published to Selected Platforms",
+        description: summary || `Post ID: ${targetId}`,
+        kind: anyFailed ? "info" : "success",
       });
     } catch (err) {
       toast({
-        title: "Facebook publish failed",
+        title: "Publish failed",
         description: err instanceof Error ? err.message : "Error",
         kind: "error",
       });
@@ -409,7 +500,10 @@ function StudioWorkspaceInner() {
     setActivePost((prev) => (prev ? { ...prev, ...patch } : null));
   };
 
-  const handlePublishVideoToFacebook = async (videoUrl: string) => {
+  const handlePublishVideoToPlatforms = async (
+    videoUrl: string,
+    platforms: PublishTargetPlatform[]
+  ) => {
     if (!activePost) return;
     setIsPublishing(true);
     try {
@@ -424,21 +518,29 @@ function StudioWorkspaceInner() {
       const res = await apiFetch(`/api/vault/${targetId}/publish-video`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ videoUrl }),
+        body: JSON.stringify({ videoUrl, platforms }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Facebook video publish failed");
+      const data = (await res.json()) as {
+        post?: GeneratedPostDTO;
+        outcomes?: PlatformPublishOutcome[];
+        error?: string;
+      };
+      if (data.post) setActivePost(data.post);
+      if (!res.ok) throw new Error(data.error || "Video publish failed");
 
-      setActivePost(data.post);
       setVaultCounts((c) => ({ ...c, posted: c.posted + 1 }));
+      const summary = summarizeOutcomes(data.outcomes);
+      const anyFailed = data.outcomes?.some((o) => !o.ok);
       toast({
-        title: "FFmpeg MP4 Reel Published to Facebook Page",
-        description: `Video ID: ${data.publishResult?.platformPostId}`,
-        kind: "success",
+        title: anyFailed
+          ? "Reel published with partial warnings"
+          : "9:16 MP4 Reel Published!",
+        description: summary || `Video published`,
+        kind: anyFailed ? "info" : "success",
       });
     } catch (err) {
       toast({
-        title: "Facebook video publish failed",
+        title: "Video publish failed",
         description: err instanceof Error ? err.message : "Error",
         kind: "error",
       });
@@ -482,6 +584,14 @@ function StudioWorkspaceInner() {
 
         {activePost ? (
           <div className="flex flex-wrap items-center gap-2">
+            <PlatformPublishSelector
+              selected={publishPlatforms}
+              onChange={setPublishPlatforms}
+              publishResults={activePost.publishResults}
+              hasVideo={Boolean(activePost.videoUrl)}
+              compact
+            />
+
             <button
               type="button"
               onClick={handleSaveEdits}
@@ -494,7 +604,7 @@ function StudioWorkspaceInner() {
             <button
               type="button"
               disabled={isPublishing}
-              onClick={handlePublishToFacebook}
+              onClick={handlePublishToPlatforms}
               className="flex min-h-[44px] items-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white shadow-sm shadow-indigo-500/20 transition hover:bg-indigo-500 disabled:opacity-50"
             >
               {isPublishing ? (
@@ -502,7 +612,7 @@ function StudioWorkspaceInner() {
               ) : (
                 <Send className="h-4 w-4" />
               )}
-              {activePost.status === "posted" ? "Post Again to FB" : "Publish to FB"}
+              Publish ({publishPlatforms.map((p) => p.toUpperCase()).join(" + ")})
             </button>
           </div>
         ) : null}
@@ -576,7 +686,7 @@ function StudioWorkspaceInner() {
           progressPct={reelStatus.progress}
           statusLabel={
             reelStatus.message ||
-            "Running PulseCraft AI & FFmpeg 9:16 MP4 Pipeline..."
+            "Running PostLok AI & FFmpeg 9:16 MP4 Pipeline..."
           }
           includeImage={input.generateImage}
           includeVideo={Boolean(input.autoGenerateVideo && input.generateImage)}
@@ -592,6 +702,9 @@ function StudioWorkspaceInner() {
             onCustomKeywordsTextChange={setCustomKeywordsText}
             voices={voices}
             isGenerating={isGenerating}
+            isExtractingUrl={isExtractingUrl}
+            extractedSource={extractedSource}
+            onExtractUrl={handleExtractUrl}
             onChange={(patch) => setInput((prev) => ({ ...prev, ...patch }))}
             onSubmit={handleGenerate}
           />
@@ -607,7 +720,7 @@ function StudioWorkspaceInner() {
                 Ready to craft something unmistakable
               </h2>
               <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
-                Pick a quick-start idea or paste any post on the left. PulseCraft checks your last 15 posts in MongoDB Atlas, weaves invisible SEO keywords, and renders a custom feed image.
+                Pick a quick-start idea or paste any post on the left. PostLok checks your last 15 posts in MongoDB Atlas, weaves invisible SEO keywords, and renders a custom feed image &amp; 9:16 Reel.
               </p>
             </div>
           ) : isGenerating && !activePost ? (
@@ -691,9 +804,11 @@ function StudioWorkspaceInner() {
               <div className={workspaceTab === "video" ? "" : "hidden"}>
                 <VideoStudioCard
                   post={activePost}
+                  selectedPlatforms={publishPlatforms}
+                  onSelectedPlatformsChange={setPublishPlatforms}
                   onVideoPlanChange={handleVideoPlanChange}
                   onRenderStatusChange={setReelStatus}
-                  onPublishVideoToFacebook={handlePublishVideoToFacebook}
+                  onPublishVideoToPlatforms={handlePublishVideoToPlatforms}
                   onNotify={toast}
                 />
               </div>

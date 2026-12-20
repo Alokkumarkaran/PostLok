@@ -1,4 +1,4 @@
-# Production Dockerfile for PulseCraft AI Frontend (Next.js 15 UI)
+# Production Dockerfile for PostLok Frontend (Next.js 15 UI)
 FROM node:22-alpine AS base
 
 FROM base AS deps

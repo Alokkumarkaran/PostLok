@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: pulsecraft-backend
+    name: postlok-backend
     runtime: node
     rootDir: backend
     plan: starter
@@ -32,5 +32,19 @@ services:
         sync: false
       - key: FACEBOOK_PAGE_ACCESS_TOKEN
         sync: false
+      - key: INSTAGRAM_ACCOUNT_ID
+        sync: false
+      - key: INSTAGRAM_ACCESS_TOKEN
+        sync: false
+      - key: PUBLIC_BACKEND_URL
+        sync: false
+      - key: YOUTUBE_CLIENT_ID
+        sync: false
+      - key: YOUTUBE_CLIENT_SECRET
+        sync: false
+      - key: YOUTUBE_REFRESH_TOKEN
+        sync: false
+      - key: YOUTUBE_PRIVACY_STATUS
+        value: public
       - key: CRON_SECRET
         generateValue: true

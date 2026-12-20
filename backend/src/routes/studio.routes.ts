@@ -2,11 +2,13 @@ import { Router } from "express";
 import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
 import { BrandVoice } from "../models/BrandVoice";
 import { GeneratedPost } from "../models/GeneratedPost";
+import { analyzeRawPostWithGemini } from "../services/agentOrchestrator";
 import { renderReelMp4WithFfmpeg } from "../services/ffmpegVideoService";
 import {
   generateStoryboardVisuals,
   generateVisualForPost,
 } from "../services/imageService";
+import { extractSinglePostFromUrl } from "../services/scraperService";
 import { synthesizeStoryboardVoiceovers } from "../services/ttsService";
 import {
   generateHumanPost,
@@ -45,6 +47,31 @@ studioRouter.get("/generate", (req, res) => {
   return res.json({ progress: getStudioJobProgress(jobId) });
 });
 
+studioRouter.post(
+  "/extract-url",
+  asyncHandler(async (req, res) => {
+    const body = (req.body || {}) as { url?: string };
+    const url = body.url?.trim();
+    if (!url) {
+      return res.status(400).json({ error: "Please enter a post or video URL." });
+    }
+
+    const extracted = await extractSinglePostFromUrl(url);
+    const analysis = await analyzeRawPostWithGemini({
+      platform: extracted.platform,
+      originalText: extracted.text,
+      metrics: extracted.metrics,
+    }).catch(() => undefined);
+
+    return res.json({
+      extracted: {
+        ...extracted,
+        analysis,
+      },
+    });
+  })
+);
+
 studioRouter.post("/generate", async (req, res) => {
   let activeJobId: string | undefined;
   try {
@@ -53,10 +80,45 @@ studioRouter.post("/generate", async (req, res) => {
     };
     activeJobId = body.jobId;
 
-    if (!body.inputRaw || !body.inputRaw.trim()) {
+    const rawUrl = body.postUrl?.trim() || "";
+    const hasUrlMode = body.mode === "url" || Boolean(rawUrl);
+
+    if (!hasUrlMode && (!body.inputRaw || !body.inputRaw.trim())) {
       return res
         .status(400)
-        .json({ error: "Please enter an idea, topic, or source post." });
+        .json({ error: "Please enter an idea, source post, or post link." });
+    }
+    if (hasUrlMode && !rawUrl && !body.inputRaw?.trim()) {
+      return res
+        .status(400)
+        .json({ error: "Please paste a public post or video link." });
+    }
+
+    let resolvedInputRaw = (body.inputRaw || "").trim();
+    let extractedSource:
+      | (Awaited<ReturnType<typeof extractSinglePostFromUrl>> & {
+          analysis?: Awaited<ReturnType<typeof analyzeRawPostWithGemini>>;
+        })
+      | undefined;
+
+    if (hasUrlMode && rawUrl) {
+      setStudioJobProgress(activeJobId, {
+        step: 0,
+        progressPct: 6,
+        message: "Extracting & analyzing post from your link (100% Free)...",
+        done: false,
+      });
+      const extracted = await extractSinglePostFromUrl(rawUrl);
+      const analysis = await analyzeRawPostWithGemini({
+        platform: extracted.platform,
+        originalText: extracted.text,
+        metrics: extracted.metrics,
+      }).catch(() => undefined);
+
+      extractedSource = { ...extracted, analysis };
+      if (!resolvedInputRaw) {
+        resolvedInputRaw = extracted.text;
+      }
     }
 
     const platform = body.platform || "facebook";
@@ -118,18 +180,26 @@ studioRouter.post("/generate", async (req, res) => {
       done: false,
     });
 
+    const mergedKeywords = Array.from(
+      new Set([
+        ...(body.customKeywords || []),
+        ...(extractedSource?.analysis?.extractedKeywords || []),
+      ])
+    ).slice(0, 8);
+
     const generated = await generateHumanPost({
-      mode: body.mode || "idea",
-      inputRaw: body.inputRaw,
+      mode: body.mode === "url" ? "repurpose" : body.mode || "idea",
+      inputRaw: resolvedInputRaw,
       platform,
       language,
       tone,
       length,
       framework,
       brandVoice,
-      customKeywords: body.customKeywords,
+      customKeywords: mergedKeywords,
       imageStyle,
       aspectRatio,
+      recommendedAngle: extractedSource?.analysis?.recommendedAngle,
     });
 
     let imageUrl = "";
@@ -238,7 +308,7 @@ studioRouter.post("/generate", async (req, res) => {
       const saved = await GeneratedPost.create({
         origin: "manual",
         brandVoiceId: resolvedVoiceId,
-        inputRaw: body.inputRaw.trim(),
+        inputRaw: resolvedInputRaw,
         platform,
         language,
         tone,
@@ -265,6 +335,10 @@ studioRouter.post("/generate", async (req, res) => {
         narrationScript: generated.videoPlan.narrationScript,
         audioMood: generated.videoPlan.audioMood,
         videoScenes: resolvedVideoScenes,
+        youtubeTitle: generated.youtubeTitle,
+        youtubeDescription: generated.youtubeDescription,
+        youtubeTags: generated.youtubeTags,
+        instagramHashtags: generated.instagramHashtags,
         analytics: generated.analytics,
         status: "ready",
         isFavorite: false,
@@ -272,6 +346,7 @@ studioRouter.post("/generate", async (req, res) => {
 
       return res.json({
         post: saved.toObject(),
+        extractedSource,
         writerModelUsed: generated.modelUsed,
         imageWarning: imageWarning || undefined,
         videoWarning: videoWarning || undefined,
@@ -284,7 +359,7 @@ studioRouter.post("/generate", async (req, res) => {
         _id: `temp-${Date.now()}`,
         origin: "manual",
         brandVoiceId: null,
-        inputRaw: body.inputRaw.trim(),
+        inputRaw: resolvedInputRaw,
         platform,
         language,
         tone,
@@ -311,6 +386,10 @@ studioRouter.post("/generate", async (req, res) => {
         narrationScript: generated.videoPlan.narrationScript,
         audioMood: generated.videoPlan.audioMood,
         videoScenes: resolvedVideoScenes,
+        youtubeTitle: generated.youtubeTitle,
+        youtubeDescription: generated.youtubeDescription,
+        youtubeTags: generated.youtubeTags,
+        instagramHashtags: generated.instagramHashtags,
         analytics: generated.analytics,
         status: "draft",
         isFavorite: false,
@@ -318,6 +397,7 @@ studioRouter.post("/generate", async (req, res) => {
         updatedAt: new Date().toISOString(),
       },
       writerModelUsed: generated.modelUsed,
+      extractedSource,
       imageWarning: imageWarning || undefined,
       videoWarning: videoWarning || undefined,
       savedToDatabase: false,

@@ -3,6 +3,22 @@ import { Type } from "@google/genai";
 import { AI_MODELS, type WatchlistPlatform } from "../shared/constants";
 import { generateStructuredJson, isGeminiConfigured } from "../ai/genai";
 
+export type ScrapedPostProvider =
+  | "scrapecreators"
+  | "apify"
+  | "facebook-graph"
+  | "youtube-rss"
+  | "youtube-video"
+  | "bluesky-public"
+  | "reddit-json"
+  | "rss-feed"
+  | "x-syndication"
+  | "x-fxtwitter"
+  | "x-oembed"
+  | "free-web-reader"
+  | "demo-feed"
+  | "manual-paste";
+
 export interface ScrapedPostItem {
   externalPostId: string;
   originalUrl: string;
@@ -14,18 +30,7 @@ export interface ScrapedPostItem {
     shares: number;
     views: number;
   };
-  provider:
-    | "scrapecreators"
-    | "apify"
-    | "facebook-graph"
-    | "youtube-rss"
-    | "bluesky-public"
-    | "reddit-json"
-    | "rss-feed"
-    | "x-syndication"
-    | "free-web-reader"
-    | "demo-feed"
-    | "manual-paste";
+  provider: ScrapedPostProvider;
 }
 
 function decodeXmlEntities(input: string): string {
@@ -237,7 +242,7 @@ async function fetchFreeRedditJson(profileUrl: string): Promise<ScrapedPostItem[
     : `${cleanUrl}/hot.json?limit=10`;
 
   const res = await fetch(jsonUrl, {
-    headers: { "User-Agent": "PulseCraftAI/1.0 (Content Research)" },
+    headers: { "User-Agent": "PostLok/1.0 (Content Research)" },
     signal: AbortSignal.timeout(12000),
   });
   if (!res.ok) {
@@ -872,4 +877,522 @@ export async function fetchPostsForSource(params: {
   throw new Error(
     `No public posts found for ${params.platform} (@${params.handle}) without login. Try a YouTube channel, Bluesky profile, Reddit community, or Substack/RSS feed for 100% free live fetching, or paste a post via "Test with Pasted Post".`
   );
+}
+
+export interface ExtractedSinglePost {
+  platform: WatchlistPlatform;
+  url: string;
+  authorName?: string;
+  title?: string;
+  text: string;
+  provider: string;
+  metrics: {
+    likes: number;
+    comments: number;
+    shares: number;
+    views: number;
+  };
+}
+
+export function detectPlatformFromPostUrl(url: string): WatchlistPlatform {
+  const lower = url.toLowerCase();
+  if (lower.includes("youtube.com") || lower.includes("youtu.be")) return "youtube";
+  if (lower.includes("twitter.com") || lower.includes("x.com")) return "x";
+  if (lower.includes("reddit.com") || lower.includes("redd.it")) return "reddit";
+  if (lower.includes("bsky.app")) return "bluesky";
+  if (lower.includes("instagram.com")) return "instagram";
+  if (lower.includes("facebook.com") || lower.includes("fb.watch")) return "facebook";
+  if (lower.includes("linkedin.com")) return "linkedin";
+  return "rss";
+}
+
+function extractYouTubeVideoId(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.hostname.includes("youtu.be")) {
+      const id = u.pathname.replace(/^\/+/, "").split("/")[0];
+      return id || null;
+    }
+    const v = u.searchParams.get("v");
+    if (v) return v;
+    const pathMatch = u.pathname.match(/\/(?:shorts|embed|live|v)\/([a-zA-Z0-9_-]{6,})/);
+    if (pathMatch) return pathMatch[1];
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+async function extractFreeYouTubeVideoPost(url: string): Promise<ExtractedSinglePost> {
+  const videoId = extractYouTubeVideoId(url);
+  if (!videoId) {
+    throw new Error("Could not detect YouTube video ID from that link.");
+  }
+
+  const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
+  let title = "";
+  let authorName = "";
+  let description = "";
+  let transcript = "";
+  let views = 0;
+
+  // 1) Official free YouTube oEmbed
+  try {
+    const oembedRes = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`,
+      { signal: AbortSignal.timeout(10000) }
+    );
+    if (oembedRes.ok) {
+      const oe = (await oembedRes.json()) as {
+        title?: string;
+        author_name?: string;
+      };
+      title = oe.title?.trim() || "";
+      authorName = oe.author_name?.trim() || "";
+    }
+  } catch {
+    // fallback to watch page HTML below
+  }
+
+  // 2) Watch page metadata + free caption track extraction
+  try {
+    const pageRes = await fetch(canonicalUrl, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9,hi;q=0.8",
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+
+    if (pageRes.ok) {
+      const html = await pageRes.text();
+      const playerMatch = html.match(
+        /ytInitialPlayerResponse\s*=\s*(\{[\s\S]*?\})\s*;/
+      );
+      if (playerMatch) {
+        try {
+          const player = JSON.parse(playerMatch[1]) as {
+            videoDetails?: {
+              title?: string;
+              author?: string;
+              shortDescription?: string;
+              viewCount?: string;
+            };
+            captions?: {
+              playerCaptionsTracklistRenderer?: {
+                captionTracks?: Array<{
+                  baseUrl?: string;
+                  languageCode?: string;
+                }>;
+              };
+            };
+          };
+          if (!title && player.videoDetails?.title) {
+            title = player.videoDetails.title.trim();
+          }
+          if (!authorName && player.videoDetails?.author) {
+            authorName = player.videoDetails.author.trim();
+          }
+          if (player.videoDetails?.shortDescription) {
+            description = player.videoDetails.shortDescription.trim();
+          }
+          if (player.videoDetails?.viewCount) {
+            views = Number(player.videoDetails.viewCount) || 0;
+          }
+
+          const tracks =
+            player.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+          const preferredTrack =
+            tracks.find((t) => t.languageCode?.startsWith("en")) ||
+            tracks.find((t) => t.languageCode?.startsWith("hi")) ||
+            tracks[0];
+          if (preferredTrack?.baseUrl) {
+            const capRes = await fetch(preferredTrack.baseUrl, {
+              signal: AbortSignal.timeout(10000),
+            });
+            if (capRes.ok) {
+              const capXml = await capRes.text();
+              const lines = [...capXml.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)]
+                .map((m) => decodeXmlEntities(m[1]))
+                .filter(Boolean);
+              if (lines.length > 0) {
+                transcript = lines.join(" ").replace(/\s+/g, " ").trim().slice(0, 2200);
+              }
+            }
+          }
+        } catch {
+          // ignore malformed player JSON
+        }
+      }
+    }
+  } catch {
+    // ignore HTML fetch errors if oEmbed succeeded
+  }
+
+  const combined = [
+    title ? `Title: ${title}` : "",
+    authorName ? `Creator: ${authorName}` : "",
+    transcript ? `Spoken Transcript:\n${transcript}` : "",
+    description ? `Description:\n${description.slice(0, 1200)}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  if (!combined) {
+    throw new Error("Could not extract content from this YouTube video URL.");
+  }
+
+  return {
+    platform: "youtube",
+    url: canonicalUrl,
+    authorName,
+    title,
+    text: combined,
+    provider: "youtube-video",
+    metrics: { likes: 0, comments: 0, shares: 0, views },
+  };
+}
+
+async function extractFreeXPost(url: string): Promise<ExtractedSinglePost> {
+  const match = url.match(/(?:x\.com|twitter\.com)\/([^/?#]+)\/status\/(\d+)/i);
+  const handle = match?.[1] || "i";
+  const statusId = match?.[2] || "";
+
+  // 1) Free FxTwitter public JSON endpoint (rich text + engagement metrics)
+  if (statusId) {
+    try {
+      const fxRes = await fetch(
+        `https://api.fxtwitter.com/${encodeURIComponent(handle)}/status/${encodeURIComponent(statusId)}`,
+        {
+          headers: { "User-Agent": "PostLok/1.0" },
+          signal: AbortSignal.timeout(10000),
+        }
+      );
+      if (fxRes.ok) {
+        const fx = (await fxRes.json()) as {
+          tweet?: {
+            text?: string;
+            author?: { name?: string; screen_name?: string };
+            likes?: number;
+            retweets?: number;
+            replies?: number;
+            views?: number;
+            quote?: { text?: string; author?: { screen_name?: string } };
+          };
+        };
+        const t = fx.tweet;
+        if (t?.text?.trim()) {
+          const quotePart = t.quote?.text
+            ? `\n\nQuoted (@${t.quote.author?.screen_name || "post"}): ${t.quote.text}`
+            : "";
+          return {
+            platform: "x",
+            url,
+            authorName: t.author?.name || `@${t.author?.screen_name || handle}`,
+            text: `${t.text.trim()}${quotePart}`,
+            provider: "x-fxtwitter",
+            metrics: {
+              likes: Number(t.likes || 0),
+              comments: Number(t.replies || 0),
+              shares: Number(t.retweets || 0),
+              views: Number(t.views || 0),
+            },
+          };
+        }
+      }
+    } catch {
+      // fallback to syndication / oembed
+    }
+
+    // 2) Twitter CDN syndication tweet-result JSON
+    try {
+      const synRes = await fetch(
+        `https://cdn.syndication.twimg.com/tweet-result?id=${encodeURIComponent(statusId)}&token=a`,
+        { signal: AbortSignal.timeout(10000) }
+      );
+      if (synRes.ok) {
+        const syn = (await synRes.json()) as {
+          text?: string;
+          user?: { name?: string; screen_name?: string };
+          favorite_count?: number;
+          conversation_count?: number;
+        };
+        if (syn.text?.trim()) {
+          return {
+            platform: "x",
+            url,
+            authorName: syn.user?.name || `@${syn.user?.screen_name || handle}`,
+            text: syn.text.trim(),
+            provider: "x-syndication",
+            metrics: {
+              likes: Number(syn.favorite_count || 0),
+              comments: Number(syn.conversation_count || 0),
+              shares: 0,
+              views: 0,
+            },
+          };
+        }
+      }
+    } catch {
+      // fallback to oEmbed
+    }
+  }
+
+  // 3) Official free X/Twitter publish oEmbed
+  const oeRes = await fetch(
+    `https://publish.twitter.com/oembed?url=${encodeURIComponent(url)}&omit_script=1`,
+    { signal: AbortSignal.timeout(10000) }
+  );
+  if (oeRes.ok) {
+    const oe = (await oeRes.json()) as {
+      html?: string;
+      author_name?: string;
+    };
+    const text = decodeXmlEntities(oe.html || "");
+    if (text.length > 15) {
+      return {
+        platform: "x",
+        url,
+        authorName: oe.author_name,
+        text,
+        provider: "x-oembed",
+        metrics: { likes: 0, comments: 0, shares: 0, views: 0 },
+      };
+    }
+  }
+
+  throw new Error("Could not extract this X/Twitter post publicly. Ensure the account/post is public.");
+}
+
+async function extractFreeRedditPost(url: string): Promise<ExtractedSinglePost> {
+  const clean = url.split("?")[0].replace(/\/$/, "");
+  const jsonUrl = clean.endsWith(".json") ? clean : `${clean}/.json`;
+
+  const res = await fetch(jsonUrl, {
+    headers: { "User-Agent": "PostLok/1.0 (Content Research)" },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) {
+    throw new Error(`Reddit post HTTP ${res.status}`);
+  }
+
+  const data = (await res.json()) as Array<{
+    data?: {
+      children?: Array<{
+        data?: {
+          title?: string;
+          selftext?: string;
+          author?: string;
+          ups?: number;
+          num_comments?: number;
+        };
+      }>;
+    };
+  }>;
+
+  const post = data?.[0]?.data?.children?.[0]?.data;
+  if (!post?.title && !post?.selftext) {
+    throw new Error("Reddit post content was empty.");
+  }
+
+  const text = [post.title, post.selftext ? post.selftext.slice(0, 1800) : ""]
+    .filter(Boolean)
+    .join("\n\n")
+    .trim();
+
+  return {
+    platform: "reddit",
+    url,
+    authorName: post.author ? `u/${post.author}` : undefined,
+    title: post.title,
+    text,
+    provider: "reddit-json",
+    metrics: {
+      likes: Number(post.ups || 0),
+      comments: Number(post.num_comments || 0),
+      shares: 0,
+      views: 0,
+    },
+  };
+}
+
+async function extractFreeBlueskyPost(url: string): Promise<ExtractedSinglePost> {
+  const match = url.match(/bsky\.app\/profile\/([^/?#]+)\/post\/([^/?#]+)/i);
+  if (!match) {
+    throw new Error("Invalid Bluesky post URL.");
+  }
+  const actor = match[1];
+  const rkey = match[2];
+
+  const profileRes = await fetch(
+    `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(actor)}`,
+    { signal: AbortSignal.timeout(10000) }
+  );
+  let did = actor;
+  let displayName = actor;
+  if (profileRes.ok) {
+    const prof = (await profileRes.json()) as {
+      did?: string;
+      displayName?: string;
+      handle?: string;
+    };
+    if (prof.did) did = prof.did;
+    displayName = prof.displayName || prof.handle || actor;
+  }
+
+  const atUri = `at://${did}/app.bsky.feed.post/${rkey}`;
+  const threadRes = await fetch(
+    `https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?uri=${encodeURIComponent(atUri)}&depth=0`,
+    { signal: AbortSignal.timeout(10000) }
+  );
+  if (!threadRes.ok) {
+    throw new Error(`Bluesky API HTTP ${threadRes.status}`);
+  }
+  const thread = (await threadRes.json()) as {
+    thread?: {
+      post?: {
+        record?: { text?: string };
+        likeCount?: number;
+        replyCount?: number;
+        repostCount?: number;
+      };
+    };
+  };
+  const p = thread.thread?.post;
+  const text = p?.record?.text?.trim();
+  if (!text) {
+    throw new Error("Bluesky post text not found.");
+  }
+
+  return {
+    platform: "bluesky",
+    url,
+    authorName: displayName,
+    text,
+    provider: "bluesky-public",
+    metrics: {
+      likes: Number(p?.likeCount || 0),
+      comments: Number(p?.replyCount || 0),
+      shares: Number(p?.repostCount || 0),
+      views: 0,
+    },
+  };
+}
+
+async function extractViaFreeWebReader(
+  url: string,
+  platform: WatchlistPlatform
+): Promise<ExtractedSinglePost> {
+  const readerUrl = `https://r.jina.ai/${url}`;
+  const res = await fetch(readerUrl, {
+    headers: { Accept: "text/plain" },
+    signal: AbortSignal.timeout(18000),
+  });
+  if (!res.ok) {
+    throw new Error(`Could not fetch public page (${res.status}).`);
+  }
+
+  const markdown = (await res.text()).slice(0, 6000).trim();
+  const lower = markdown.toLowerCase();
+  const loginWall =
+    lower.includes("log into facebook") ||
+    lower.includes("log in or sign up") ||
+    lower.includes("you must log in to continue") ||
+    (lower.includes("log in") && lower.includes("create new account"));
+
+  if (markdown.length < 120 || loginWall) {
+    throw new Error(
+      `${platform} blocked public preview (login wall). Use a public YouTube, X/Twitter, Reddit, Bluesky, or article link—or paste the post text directly.`
+    );
+  }
+
+  if (isGeminiConfigured()) {
+    const schema = {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        authorName: { type: Type.STRING },
+        postText: { type: Type.STRING },
+      },
+      required: ["postText"],
+    };
+
+    const { data } = await generateStructuredJson<{
+      title?: string;
+      authorName?: string;
+      postText: string;
+    }>({
+      model: AI_MODELS.triage,
+      fallbackModel: AI_MODELS.writerFallback,
+      systemInstruction:
+        "Extract ONLY the main social media post, thread, or article body from the webpage markdown. Ignore navigation menus, sidebars, cookie banners, and login prompts.",
+      prompt: `URL: ${url}\n\nMARKDOWN:\n${markdown}`,
+      responseSchema: schema,
+      temperature: 0.1,
+      maxOutputTokens: 1100,
+    });
+
+    if (data.postText?.trim()) {
+      return {
+        platform,
+        url,
+        title: data.title?.trim() || undefined,
+        authorName: data.authorName?.trim() || undefined,
+        text: data.postText.trim(),
+        provider: "free-web-reader",
+        metrics: { likes: 0, comments: 0, shares: 0, views: 0 },
+      };
+    }
+  }
+
+  return {
+    platform,
+    url,
+    text: markdown.slice(0, 2200),
+    provider: "free-web-reader",
+    metrics: { likes: 0, comments: 0, shares: 0, views: 0 },
+  };
+}
+
+/**
+ * 100% FREE single-post/video extractor for YouTube, X/Twitter, Reddit, Bluesky,
+ * and public blog/social URLs.
+ */
+export async function extractSinglePostFromUrl(
+  rawUrl: string
+): Promise<ExtractedSinglePost> {
+  const cleaned = rawUrl.trim();
+  const normalizedUrl = /^https?:\/\//i.test(cleaned)
+    ? cleaned
+    : `https://${cleaned}`;
+
+  try {
+    new URL(normalizedUrl);
+  } catch {
+    throw new Error("Please enter a valid http:// or https:// post URL.");
+  }
+
+  const platform = detectPlatformFromPostUrl(normalizedUrl);
+
+  if (platform === "youtube") {
+    return extractFreeYouTubeVideoPost(normalizedUrl);
+  }
+  if (platform === "x") {
+    try {
+      return await extractFreeXPost(normalizedUrl);
+    } catch (xErr) {
+      return await extractViaFreeWebReader(normalizedUrl, "x").catch(() => {
+        throw xErr;
+      });
+    }
+  }
+  if (platform === "reddit") {
+    return extractFreeRedditPost(normalizedUrl);
+  }
+  if (platform === "bluesky") {
+    return extractFreeBlueskyPost(normalizedUrl);
+  }
+
+  return extractViaFreeWebReader(normalizedUrl, platform);
 }

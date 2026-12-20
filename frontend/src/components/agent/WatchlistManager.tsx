@@ -10,7 +10,12 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { WATCHLIST_PLATFORMS, type WatchlistPlatform } from "@shared/constants";
+import { PlatformPublishSelector } from "@frontend/components/shared/PlatformPublishSelector";
+import {
+  WATCHLIST_PLATFORMS,
+  type PublishTargetPlatform,
+  type WatchlistPlatform,
+} from "@shared/constants";
 import type { TrackedSourceDTO } from "@shared/types";
 
 interface WatchlistManagerProps {
@@ -24,6 +29,7 @@ interface WatchlistManagerProps {
     category?: string;
     autoRewrite: boolean;
     autoPublish: boolean;
+    publishPlatforms?: PublishTargetPlatform[];
     minWorthinessScore: number;
     checkIntervalHours: number;
   }) => Promise<void>;
@@ -32,6 +38,7 @@ interface WatchlistManagerProps {
     category?: string;
     autoRewrite: boolean;
     autoPublish: boolean;
+    publishPlatforms?: PublishTargetPlatform[];
     minWorthinessScore: number;
   }) => Promise<void>;
   onUpdateSource: (id: string, patch: Partial<TrackedSourceDTO>) => Promise<void>;
@@ -59,6 +66,11 @@ export function WatchlistManager({
   const [category, setCategory] = useState("Creator Growth");
   const [autoRewrite, setAutoRewrite] = useState(true);
   const [autoPublish, setAutoPublish] = useState(true);
+  const [publishPlatforms, setPublishPlatforms] = useState<PublishTargetPlatform[]>([
+    "facebook",
+    "instagram",
+    "youtube",
+  ]);
   const [minScore, setMinScore] = useState(65);
   const [intervalHours, setIntervalHours] = useState(6);
   const [submitting, setSubmitting] = useState(false);
@@ -78,6 +90,7 @@ export function WatchlistManager({
           category: category.trim() || "General",
           autoRewrite,
           autoPublish,
+          publishPlatforms,
           minWorthinessScore: minScore,
         });
         setBulkUrlsText("");
@@ -91,6 +104,7 @@ export function WatchlistManager({
           category: category.trim() || "General",
           autoRewrite,
           autoPublish,
+          publishPlatforms,
           minWorthinessScore: minScore,
           checkIntervalHours: intervalHours,
         });
@@ -221,9 +235,30 @@ export function WatchlistManager({
                       }
                       className="h-4 w-4 accent-indigo-600"
                     />
-                    <span className="text-[var(--text-secondary)]">Auto-Post to FB Page</span>
+                    <span className="text-[var(--text-secondary)]">
+                      Auto-Post (FB / IG / YT)
+                    </span>
                   </label>
                 </div>
+
+                {src.autoPublish ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      Source Targets:
+                    </span>
+                    <PlatformPublishSelector
+                      selected={
+                        src.publishPlatforms?.length
+                          ? src.publishPlatforms
+                          : ["facebook"]
+                      }
+                      onChange={(next) =>
+                        onUpdateSource(src._id, { publishPlatforms: next })
+                      }
+                      compact
+                    />
+                  </div>
+                ) : null}
 
                 <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
                   <span className="shrink-0">Min Score: {src.minWorthinessScore}</span>
@@ -454,9 +489,22 @@ export function WatchlistManager({
                     onChange={(e) => setAutoPublish(e.target.checked)}
                     className="h-4 w-4 accent-indigo-600"
                   />
-                  Auto-Post directly to Facebook Page
+                  Auto-Post directly to selected platforms
                 </label>
               </div>
+
+              {autoPublish ? (
+                <div className="space-y-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3">
+                  <span className="block text-[11px] font-medium text-[var(--text-secondary)]">
+                    Target Publish Platforms
+                  </span>
+                  <PlatformPublishSelector
+                    selected={publishPlatforms}
+                    onChange={setPublishPlatforms}
+                    compact
+                  />
+                </div>
+              ) : null}
 
               <div className="flex justify-end gap-2 pt-2">
                 <button

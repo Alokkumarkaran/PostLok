@@ -88,7 +88,7 @@ async function fetchJson<T>(url: string): Promise<T> {
  * 1. If the user pasted a User Access Token, exchanges it via /me/accounts for the target Page's access_token.
  * 2. Inspects granted permissions and Page admin tasks to surface exact actionable fixes.
  */
-async function resolvePageTokenAndDiagnose(
+export async function resolvePageTokenAndDiagnose(
   pageId: string,
   rawToken: string
 ): Promise<{
@@ -437,7 +437,7 @@ export async function publishVideoToFacebookPage(params: {
     new Blob([new Uint8Array(params.videoBuffer)], {
       type: params.mimeType || "video/webm",
     }),
-    params.filename || "pulsecraft-reel.webm"
+    params.filename || "postlok-reel.webm"
   );
 
   const res = await fetch(endpoint, { method: "POST", body: form });

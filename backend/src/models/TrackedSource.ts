@@ -1,5 +1,8 @@
 import mongoose, { Schema, type Document, type Model } from "mongoose";
-import type { WatchlistPlatform } from "../shared/constants";
+import type {
+  PublishTargetPlatform,
+  WatchlistPlatform,
+} from "../shared/constants";
 
 export interface ITrackedSource extends Document {
   name: string;
@@ -10,6 +13,7 @@ export interface ITrackedSource extends Document {
   isActive: boolean;
   autoRewrite: boolean;
   autoPublish: boolean;
+  publishPlatforms?: PublishTargetPlatform[];
   minWorthinessScore: number;
   checkIntervalHours: number;
   lastCheckedAt?: Date | null;
@@ -33,6 +37,11 @@ const TrackedSourceSchema = new Schema<ITrackedSource>(
     isActive: { type: Boolean, default: true },
     autoRewrite: { type: Boolean, default: true },
     autoPublish: { type: Boolean, default: false },
+    publishPlatforms: {
+      type: [String],
+      enum: ["facebook", "instagram", "youtube"],
+      default: undefined,
+    },
     minWorthinessScore: { type: Number, default: 70, min: 0, max: 100 },
     checkIntervalHours: { type: Number, default: 6, min: 1, max: 168 },
     lastCheckedAt: { type: Date, default: null },

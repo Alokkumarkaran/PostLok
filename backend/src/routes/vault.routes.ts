@@ -1,48 +1,18 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import { Router } from "express";
 import multer from "multer";
-import { resolvePublicFilePath } from "../config/paths";
 import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
 import { GeneratedPost } from "../models/GeneratedPost";
+import { FacebookPublishError } from "../services/facebookPublisher";
 import {
-  FacebookPublishError,
-  publishToFacebookPage,
-  publishVideoToFacebookPage,
-} from "../services/facebookPublisher";
+  loadVideoBufferFromUrl,
+  normalizePublishPlatforms,
+  publishPostToPlatforms,
+} from "../services/multiPlatformPublisher";
 import { asyncHandler, sendApiError } from "../utils/apiHelpers";
 import { computePostMetrics } from "../utils/readability";
 
 export const vaultRouter = Router();
 const upload = multer({ storage: multer.memoryStorage() });
-
-async function readVideoBufferFromUrl(videoUrl: string): Promise<{
-  buffer: Buffer;
-  filename: string;
-  mimeType: string;
-}> {
-  if (videoUrl.startsWith("/")) {
-    const absPath = resolvePublicFilePath(videoUrl);
-    const buffer = await fs.readFile(absPath);
-    return {
-      buffer,
-      filename: path.basename(absPath) || "pulsecraft-reel.mp4",
-      mimeType: absPath.endsWith(".webm") ? "video/webm" : "video/mp4",
-    };
-  }
-
-  const res = await fetch(videoUrl, { signal: AbortSignal.timeout(45000) });
-  if (!res.ok) {
-    throw new Error(`Could not fetch rendered video (${res.status}).`);
-  }
-  const arr = await res.arrayBuffer();
-  const mime = res.headers.get("content-type") || "video/mp4";
-  return {
-    buffer: Buffer.from(arr),
-    filename: mime.includes("webm") ? "pulsecraft-reel.webm" : "pulsecraft-reel.mp4",
-    mimeType: mime,
-  };
-}
 
 vaultRouter.get(
   "/",
@@ -144,6 +114,12 @@ vaultRouter.post(
       narrationScript: String(body.narrationScript || ""),
       audioMood: String(body.audioMood || "Warm Storytelling"),
       videoScenes: Array.isArray(body.videoScenes) ? body.videoScenes : [],
+      youtubeTitle: String(body.youtubeTitle || ""),
+      youtubeDescription: String(body.youtubeDescription || ""),
+      youtubeTags: Array.isArray(body.youtubeTags) ? body.youtubeTags : [],
+      instagramHashtags: Array.isArray(body.instagramHashtags)
+        ? body.instagramHashtags
+        : [],
       analytics,
       status: body.status || "ready",
       isFavorite: Boolean(body.isFavorite),
@@ -200,6 +176,8 @@ vaultRouter.patch(
       "videoUrl",
       "narrationScript",
       "audioMood",
+      "youtubeTitle",
+      "youtubeDescription",
     ] as const;
 
     for (const key of scalarFields) {
@@ -214,6 +192,8 @@ vaultRouter.patch(
       "alternateHooks",
       "videoCaptions",
       "videoScenes",
+      "youtubeTags",
+      "instagramHashtags",
     ] as const;
     for (const key of arrayFields) {
       if (Array.isArray(body[key])) {
@@ -268,37 +248,45 @@ vaultRouter.post("/:id/publish", async (req, res) => {
       return res.status(404).json({ error: "Post not found." });
     }
 
-    const body = (req.body || {}) as { scheduledFor?: string };
-
-    const message = [
-      post.hookLine,
-      post.postBody,
-      post.engagementCta,
-      (post.hashtags || []).join(" "),
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+    const body = (req.body || {}) as {
+      scheduledFor?: string;
+      platforms?: string[];
+      videoUrl?: string;
+    };
 
     const scheduledDate = body.scheduledFor
       ? new Date(body.scheduledFor)
       : null;
+    const platforms = normalizePublishPlatforms(body.platforms, ["facebook"]);
 
-    const result = await publishToFacebookPage({
-      message,
-      imageUrl: post.imageUrl || undefined,
+    const { outcomes, anySucceeded } = await publishPostToPlatforms({
+      post,
+      platforms,
       scheduledFor: scheduledDate,
+      videoUrlOverride: body.videoUrl,
     });
 
-    post.status = result.status;
-    post.publishedPlatformPostId = result.platformPostId;
-    if (scheduledDate) {
-      post.scheduledFor = scheduledDate;
+    if (!anySucceeded) {
+      const firstErr = outcomes.find((o) => !o.ok)?.error || "Publish failed";
+      return res.status(400).json({
+        error:
+          outcomes.length > 1
+            ? outcomes.map((o) => `${o.platform}: ${o.error}`).join(" | ")
+            : firstErr,
+        outcomes,
+        post: post.toObject(),
+      });
     }
-    await post.save();
 
+    const primaryOk = outcomes.find((o) => o.ok);
     return res.json({
       post: post.toObject(),
-      publishResult: result,
+      outcomes,
+      publishResult: {
+        platformPostId: primaryOk?.platformPostId || "",
+        status: primaryOk?.status || "posted",
+        scheduledFor: scheduledDate,
+      },
     });
   } catch (err) {
     if (err instanceof FacebookPublishError) {
@@ -308,7 +296,7 @@ vaultRouter.post("/:id/publish", async (req, res) => {
         metaCode: err.metaCode,
       });
     }
-    return sendApiError(res, err, "Failed to publish post to Facebook Page");
+    return sendApiError(res, err, "Failed to publish post");
   }
 });
 
@@ -322,16 +310,32 @@ vaultRouter.post("/:id/publish-video", upload.single("video"), async (req, res) 
       return res.status(404).json({ error: "Post not found." });
     }
 
-    let videoBuffer: Buffer;
-    let filename = `pulsecraft-reel-${id}.mp4`;
-    let mimeType = "video/mp4";
+    const body = (req.body || {}) as {
+      videoUrl?: string;
+      platforms?: string[] | string;
+    };
+
+    let rawPlatforms: unknown = body.platforms;
+    if (typeof body.platforms === "string") {
+      try {
+        rawPlatforms = JSON.parse(body.platforms);
+      } catch {
+        rawPlatforms = body.platforms.split(",").map((s) => s.trim());
+      }
+    }
+    const platforms = normalizePublishPlatforms(rawPlatforms, ["facebook"]);
+
+    let uploadedVideo:
+      | { buffer: Buffer; filename: string; mimeType: string }
+      | undefined;
 
     if (req.file) {
-      videoBuffer = req.file.buffer;
-      filename = req.file.originalname || "pulsecraft-reel.mp4";
-      mimeType = req.file.mimetype || "video/mp4";
+      uploadedVideo = {
+        buffer: req.file.buffer,
+        filename: req.file.originalname || "postlok-reel.mp4",
+        mimeType: req.file.mimetype || "video/mp4",
+      };
     } else {
-      const body = (req.body || {}) as { videoUrl?: string };
       const targetUrl = body.videoUrl?.trim() || post.videoUrl?.trim();
       if (!targetUrl) {
         return res.status(400).json({
@@ -339,36 +343,37 @@ vaultRouter.post("/:id/publish-video", upload.single("video"), async (req, res) 
             "No rendered FFmpeg MP4 video found on this post yet. Render the 9:16 Reel first.",
         });
       }
-      const loaded = await readVideoBufferFromUrl(targetUrl);
-      videoBuffer = loaded.buffer;
-      filename = loaded.filename;
-      mimeType = loaded.mimeType;
+      uploadedVideo = await loadVideoBufferFromUrl(targetUrl);
     }
 
-    const description = [
-      post.hookLine,
-      post.postBody,
-      post.engagementCta,
-      post.hashtags?.join(" "),
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-
-    const result = await publishVideoToFacebookPage({
-      videoBuffer,
-      filename,
-      mimeType,
-      description,
-      title: post.hookLine,
+    const { outcomes, anySucceeded } = await publishPostToPlatforms({
+      post,
+      platforms,
+      videoUrlOverride: body.videoUrl,
+      uploadedVideo,
     });
 
-    post.status = "posted";
-    post.publishedPlatformPostId = result.platformPostId;
-    await post.save();
+    if (!anySucceeded) {
+      const firstErr = outcomes.find((o) => !o.ok)?.error || "Video publish failed";
+      return res.status(400).json({
+        error:
+          outcomes.length > 1
+            ? outcomes.map((o) => `${o.platform}: ${o.error}`).join(" | ")
+            : firstErr,
+        outcomes,
+        post: post.toObject(),
+      });
+    }
 
+    const primaryOk = outcomes.find((o) => o.ok);
     return res.json({
       post: post.toObject(),
-      publishResult: result,
+      outcomes,
+      publishResult: {
+        platformPostId: primaryOk?.platformPostId || "",
+        status: "posted",
+        scheduledFor: null,
+      },
     });
   } catch (err) {
     if (err instanceof FacebookPublishError) {
@@ -378,6 +383,6 @@ vaultRouter.post("/:id/publish-video", upload.single("video"), async (req, res) 
         metaCode: err.metaCode,
       });
     }
-    return sendApiError(res, err, "Failed to publish video to Facebook Page");
+    return sendApiError(res, err, "Failed to publish video");
   }
 });

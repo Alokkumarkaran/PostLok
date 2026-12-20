@@ -3,10 +3,16 @@ import type {
   AspectRatio,
   ContentLanguage,
   ImageStyle,
+  PublishTargetPlatform,
   SocialPlatform,
   VideoMotionStyle,
 } from "../shared/constants";
-import type { PostOrigin, PostStatus, VideoSceneDTO } from "../shared/types";
+import type {
+  PlatformPublishEntry,
+  PostOrigin,
+  PostStatus,
+  VideoSceneDTO,
+} from "../shared/types";
 
 export interface IGeneratedPost extends Document {
   origin: PostOrigin;
@@ -39,6 +45,10 @@ export interface IGeneratedPost extends Document {
   narrationScript?: string;
   audioMood?: string;
   videoScenes?: VideoSceneDTO[];
+  youtubeTitle?: string;
+  youtubeDescription?: string;
+  youtubeTags?: string[];
+  instagramHashtags?: string[];
   analytics: {
     hookScore: number;
     humanFeelScore: number;
@@ -49,6 +59,7 @@ export interface IGeneratedPost extends Document {
   status: PostStatus;
   scheduledFor?: Date | null;
   publishedPlatformPostId?: string | null;
+  publishResults?: Partial<Record<PublishTargetPlatform, PlatformPublishEntry>>;
   isFavorite: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -74,7 +85,7 @@ const GeneratedPostSchema = new Schema<IGeneratedPost>(
     inputRaw: { type: String, required: true },
     platform: {
       type: String,
-      enum: ["facebook", "instagram", "linkedin", "x"],
+      enum: ["facebook", "instagram", "youtube", "linkedin", "x"],
       default: "facebook",
     },
     language: {
@@ -143,6 +154,10 @@ const GeneratedPostSchema = new Schema<IGeneratedPost>(
       ],
       default: [],
     },
+    youtubeTitle: { type: String, default: "" },
+    youtubeDescription: { type: String, default: "" },
+    youtubeTags: { type: [String], default: [] },
+    instagramHashtags: { type: [String], default: [] },
     analytics: {
       hookScore: { type: Number, default: 85 },
       humanFeelScore: { type: Number, default: 92 },
@@ -157,6 +172,7 @@ const GeneratedPostSchema = new Schema<IGeneratedPost>(
     },
     scheduledFor: { type: Date, default: null },
     publishedPlatformPostId: { type: String, default: null },
+    publishResults: { type: Schema.Types.Mixed, default: {} },
     isFavorite: { type: Boolean, default: false },
   },
   { timestamps: true }

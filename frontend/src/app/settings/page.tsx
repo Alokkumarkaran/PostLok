@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
   Database,
   Lock,
@@ -13,6 +14,7 @@ import {
   ShieldCheck,
   Sparkles,
   Timer,
+  Video,
   Webhook,
 } from "lucide-react";
 import { useAuth } from "@frontend/components/auth/AuthProvider";
@@ -136,28 +138,32 @@ export default function SettingsPage() {
       ) : health ? (
         <div className="space-y-4">
           {(() => {
-            const readyCount = [
+            const checks = [
               health.mongodb.connected,
               health.gemini.configured,
               Boolean(health.cloudflareImage?.configured),
               true, // Free Native Scraper is always active
               health.facebook.configured,
+              Boolean(health.instagram?.configured),
+              Boolean(health.youtube?.configured),
               health.cron.configured,
-            ].filter(Boolean).length;
+            ];
+            const readyCount = checks.filter(Boolean).length;
+            const totalCount = checks.length;
             return (
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-[var(--text-primary)]">
-                    Platform Readiness: {readyCount} / 6 Integrations Ready
+                    Platform Readiness: {readyCount} / {totalCount} Integrations Ready
                   </span>
                   <span className="text-[var(--text-muted)]">
-                    {Math.round((readyCount / 6) * 100)}%
+                    {Math.round((readyCount / totalCount) * 100)}%
                   </span>
                 </div>
                 <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all"
-                    style={{ width: `${(readyCount / 6) * 100}%` }}
+                    style={{ width: `${(readyCount / totalCount) * 100}%` }}
                   />
                 </div>
               </div>
@@ -183,7 +189,7 @@ export default function SettingsPage() {
               {health.mongodb.message}
             </p>
             <div className="rounded-xl bg-[var(--bg-subtle)]/70 p-3 font-mono text-[11px] text-[var(--text-muted)]">
-              MONGODB_URI=mongodb+srv://user:pass@cluster.mongodb.net/pulsecraft
+              MONGODB_URI=mongodb+srv://user:pass@cluster.mongodb.net/postlok
             </div>
           </div>
 
@@ -305,6 +311,94 @@ export default function SettingsPage() {
             ) : null}
             <div className="rounded-xl bg-[var(--bg-subtle)]/70 p-3 font-mono text-[11px] text-[var(--text-muted)]">
               FACEBOOK_PAGE_ID=... &amp; FACEBOOK_PAGE_ACCESS_TOKEN=...
+            </div>
+          </div>
+
+          {/* Instagram Business / Reels */}
+          <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Camera className="h-5 w-5 text-pink-400" />
+                <h2 className="font-display text-base font-semibold">
+                  Instagram Business &amp; Reels
+                </h2>
+              </div>
+              <StatusBadge
+                ok={Boolean(health.instagram?.configured && health.instagram?.mediaPublicUrlReady)}
+                label={
+                  health.instagram?.configured
+                    ? health.instagram?.mediaPublicUrlReady
+                      ? "Ready"
+                      : "Needs HTTPS Media URL"
+                    : "Optional"
+                }
+              />
+            </div>
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              {health.instagram?.message ||
+                "Link an Instagram Professional account to your Facebook Page or set INSTAGRAM_ACCOUNT_ID."}
+            </p>
+            {health.instagram?.liveVerification ? (
+              <div
+                className={`rounded-xl border p-3 text-xs leading-relaxed ${
+                  health.instagram.liveVerification.ok
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                    : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300"
+                }`}
+              >
+                <div className="font-semibold">
+                  {health.instagram.liveVerification.ok
+                    ? `Verified @${health.instagram.liveVerification.username || health.instagram.liveVerification.igAccountId}`
+                    : "Instagram Verification Failed"}
+                </div>
+                <p className="mt-1">{health.instagram.liveVerification.message}</p>
+              </div>
+            ) : null}
+            <div className="rounded-xl bg-[var(--bg-subtle)]/70 p-3 font-mono text-[11px] text-[var(--text-muted)]">
+              INSTAGRAM_ACCOUNT_ID=... (or linked FB Page) + IMAGE_STORAGE_PROVIDER=cloudinary or PUBLIC_BACKEND_URL=https://...
+            </div>
+          </div>
+
+          {/* YouTube Data API v3 (Shorts) */}
+          <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Video className="h-5 w-5 text-rose-400" />
+                <h2 className="font-display text-base font-semibold">
+                  YouTube Data API v3 (Shorts)
+                </h2>
+              </div>
+              <StatusBadge
+                ok={Boolean(health.youtube?.configured)}
+                label={
+                  health.youtube?.configured
+                    ? `Ready (${health.youtube.privacyStatus})`
+                    : "Optional"
+                }
+              />
+            </div>
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              {health.youtube?.message ||
+                "Free YouTube Shorts uploads (10,000 free quota units/day) via Google OAuth 2.0."}
+            </p>
+            {health.youtube?.liveVerification ? (
+              <div
+                className={`rounded-xl border p-3 text-xs leading-relaxed ${
+                  health.youtube.liveVerification.ok
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                    : "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300"
+                }`}
+              >
+                <div className="font-semibold">
+                  {health.youtube.liveVerification.ok
+                    ? `Channel Verified: ${health.youtube.liveVerification.channelTitle || health.youtube.liveVerification.channelId}`
+                    : "YouTube Channel Check Failed"}
+                </div>
+                <p className="mt-1">{health.youtube.liveVerification.message}</p>
+              </div>
+            ) : null}
+            <div className="rounded-xl bg-[var(--bg-subtle)]/70 p-3 font-mono text-[11px] text-[var(--text-muted)]">
+              YOUTUBE_CLIENT_ID=..., YOUTUBE_CLIENT_SECRET=..., YOUTUBE_REFRESH_TOKEN=...
             </div>
           </div>
 
