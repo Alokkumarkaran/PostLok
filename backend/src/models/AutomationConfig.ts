@@ -13,13 +13,19 @@ export type LiveAutomationStage =
   | "audio"
   | "publishing"
   | "completed"
+  | "partial_error"
   | "failed";
+
+export type AutomationScheduleMode = "interval" | "daily_times";
 
 export interface IAutomationConfig extends Document {
   key: string;
   collectionId?: Types.ObjectId | null;
   isEnabled: boolean;
+  scheduleMode: AutomationScheduleMode;
   intervalMinutes: number;
+  dailyTimes: string[];
+  timezone: string;
   targetLanguage: ContentLanguage;
   targetTone: string;
   highInteractionMode: boolean;
@@ -49,7 +55,14 @@ const AutomationConfigSchema = new Schema<IAutomationConfig>(
       index: true,
     },
     isEnabled: { type: Boolean, default: false },
+    scheduleMode: {
+      type: String,
+      enum: ["interval", "daily_times"],
+      default: "interval",
+    },
     intervalMinutes: { type: Number, default: 0, min: 0, max: 10080 },
+    dailyTimes: { type: [String], default: [] },
+    timezone: { type: String, default: "Asia/Kolkata", trim: true },
     targetLanguage: {
       type: String,
       enum: ["English", "Hinglish", "Hindi"],
@@ -78,6 +91,7 @@ const AutomationConfigSchema = new Schema<IAutomationConfig>(
         "audio",
         "publishing",
         "completed",
+        "partial_error",
         "failed",
       ],
       default: "idle",

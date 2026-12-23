@@ -71,16 +71,13 @@ export function buildHistoryGuardPromptBlock(
   recentHistory: RecentPostGuardItem[]
 ): string {
   if (recentHistory.length === 0) {
-    return "No prior history; start fresh.";
+    return "History: fresh.";
   }
 
-  const lines = recentHistory.slice(0, 8).map((item, idx) => {
-    const cleanHook = (item.hookLine || "").replace(/\s+/g, " ").slice(0, 72);
+  const lines = recentHistory.slice(0, 5).map((item, idx) => {
+    const cleanHook = (item.hookLine || "").replace(/\s+/g, " ").slice(0, 48);
     return `${idx + 1}. [${item.frameworkUsed}] ${cleanHook}`;
   });
 
-  return [
-    "DO NOT REPEAT RECENT HOOKS/STRUCTURES:",
-    ...lines,
-  ].join("\n");
+  return ["AVOID REPEATING:", ...lines].join("\n");
 }

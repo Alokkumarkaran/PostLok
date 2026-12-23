@@ -145,7 +145,7 @@ export function WatchlistManager({
           No watchlist sources yet. Add 1 or more YouTube, Bluesky, Reddit, Substack/RSS, Facebook, X, or Instagram URLs to start free autonomous scanning.
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {sources.map((src) => (
             <div
               key={src._id}

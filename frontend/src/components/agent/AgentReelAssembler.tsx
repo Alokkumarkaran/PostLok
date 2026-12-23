@@ -20,6 +20,7 @@ import {
   type PublishTargetPlatform,
 } from "@shared/constants";
 import { PlatformPublishSelector } from "@frontend/components/shared/PlatformPublishSelector";
+import { PublishOutcomesList } from "@frontend/components/shared/PublishOutcomesList";
 import type {
   GeneratedPostDTO,
   PlatformPublishOutcome,
@@ -400,6 +401,14 @@ export function AgentReelAssembler({
                     Post ({publishPlatforms.map((p) => p.toUpperCase()).join(" + ")})
                   </button>
                 </div>
+
+                {latestPost.publishResults &&
+                Object.keys(latestPost.publishResults).length > 0 ? (
+                  <PublishOutcomesList
+                    publishResults={latestPost.publishResults}
+                    compact
+                  />
+                ) : null}
               </div>
             </div>
           ) : (

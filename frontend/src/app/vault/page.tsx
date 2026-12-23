@@ -14,6 +14,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { ActiveCollectionBadge } from "@frontend/components/collections/ActiveCollectionBadge";
+import { useCollections } from "@frontend/components/collections/CollectionProvider";
+import { useConfirmDelete } from "@frontend/components/layout/ConfirmDeleteProvider";
+import { useConfirmPublish } from "@frontend/components/layout/ConfirmPublishProvider";
 import { useToast } from "@frontend/components/layout/ToastProvider";
 import { ComparisonModal } from "@frontend/components/vault/ComparisonModal";
 import { apiFetch, mediaUrl } from "@frontend/lib/apiClient";
@@ -22,6 +25,9 @@ import type { GeneratedPostDTO, PlatformPublishOutcome } from "@shared/types";
 
 export default function VaultPage() {
   const { toast } = useToast();
+  const { confirmDelete } = useConfirmDelete();
+  const { confirmPublish } = useConfirmPublish();
+  const { refreshCollections } = useCollections();
   const [posts, setPosts] = useState<GeneratedPostDTO[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -73,11 +79,35 @@ export default function VaultPage() {
   };
 
   const handleDelete = async (id: string) => {
-    const res = await apiFetch(`/api/vault/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      setPosts((prev) => prev.filter((p) => p._id !== id));
-      toast({ title: "Post deleted from Vault", kind: "info" });
-    }
+    const target = posts.find((p) => p._id === id);
+    confirmDelete({
+      title: "Delete Post from Vault?",
+      description:
+        "This permanently removes the post and its unreferenced generated visuals or Reels from MongoDB and storage.",
+      itemLabel: target?.hookLine || "Selected post",
+      details: [
+        "Deletes post document from MongoDB",
+        "Unlinks or resets any connected Analyzed Source Post",
+        "Deletes unreferenced local generated images & MP4 files",
+      ],
+      confirmLabel: "Delete Permanently",
+      onConfirm: async () => {
+        const res = await apiFetch(`/api/vault/${id}`, { method: "DELETE" });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          toast({
+            title: "Delete failed",
+            description: data.error || "Could not delete post from database.",
+            kind: "error",
+          });
+          throw new Error(data.error || "Delete failed");
+        }
+        setPosts((prev) => prev.filter((p) => p._id !== id));
+        if (selectedPost?._id === id) setSelectedPost(null);
+        void refreshCollections();
+        toast({ title: "Post deleted from database", kind: "info" });
+      },
+    });
   };
 
   const handleCopy = async (post: GeneratedPostDTO) => {
@@ -98,52 +128,78 @@ export default function VaultPage() {
     scheduledFor?: string,
     platforms: PublishTargetPlatform[] = ["facebook"]
   ) => {
-    const res = await apiFetch(`/api/vault/${id}/publish`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...(scheduledFor ? { scheduledFor } : {}),
-        platforms,
-      }),
-    });
-    const data = (await res.json()) as {
-      post?: GeneratedPostDTO;
-      outcomes?: PlatformPublishOutcome[];
-      error?: string;
-      publishResult?: { platformPostId?: string };
-    };
-    if (data.post) {
-      setPosts((prev) => prev.map((p) => (p._id === id ? data.post! : p)));
-      if (selectedPost?._id === id) setSelectedPost(data.post);
-    }
-    if (!res.ok) {
-      toast({
-        title: "Publish failed",
-        description: data.error,
-        kind: "error",
-      });
+    const target = posts.find((p) => p._id === id);
+    if (platforms.length === 0) {
+      toast({ title: "Select at least one platform to publish", kind: "info" });
       return;
     }
 
-    const summary = Array.isArray(data.outcomes)
-      ? data.outcomes
-          .map((o) =>
-            o.ok
-              ? `${o.platform.toUpperCase()}: Posted`
-              : `${o.platform.toUpperCase()}: ${o.error || "Failed"}`
-          )
-          .join(" · ")
-      : `Post ID: ${data.publishResult?.platformPostId}`;
-    const anyFailed = data.outcomes?.some((o) => !o.ok);
-
-    toast({
+    confirmPublish({
       title: scheduledFor
-        ? "Scheduled on Facebook Page"
-        : anyFailed
-          ? "Published with partial warnings"
-          : "Published Successfully",
-      description: summary,
-      kind: anyFailed ? "info" : "success",
+        ? "Review & Confirm Schedule"
+        : "Review & Confirm Publish",
+      description:
+        "Review the selected account, platforms, and hook below before publishing from Content Vault.",
+      platforms,
+      hookLine: target?.hookLine,
+      youtubeTitle: target?.youtubeTitle,
+      mediaLabel: target?.videoUrl
+        ? "Post + 9:16 FFmpeg MP4 Reel"
+        : target?.imageUrl
+          ? "Post + Visual"
+          : "Text Post",
+      scheduledFor,
+      onReviewPreview: target ? () => setSelectedPost(target) : undefined,
+      onConfirm: async () => {
+        const res = await apiFetch(`/api/vault/${id}/publish`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...(scheduledFor ? { scheduledFor } : {}),
+            platforms,
+          }),
+        });
+        const data = (await res.json()) as {
+          post?: GeneratedPostDTO;
+          outcomes?: PlatformPublishOutcome[];
+          error?: string;
+          publishResult?: { platformPostId?: string };
+        };
+        if (data.post) {
+          setPosts((prev) => prev.map((p) => (p._id === id ? data.post! : p)));
+          if (selectedPost?._id === id) setSelectedPost(data.post);
+        }
+        if (!res.ok) {
+          toast({
+            title: "Publish failed",
+            description: data.error,
+            kind: "error",
+          });
+          throw new Error(data.error || "Publish failed");
+        }
+
+        void refreshCollections();
+        const summary = Array.isArray(data.outcomes)
+          ? data.outcomes
+              .map((o) =>
+                o.ok
+                  ? `${o.platform.toUpperCase()}: Posted`
+                  : `${o.platform.toUpperCase()}: ${o.error || "Failed"}`
+              )
+              .join(" · ")
+          : `Post ID: ${data.publishResult?.platformPostId}`;
+        const anyFailed = data.outcomes?.some((o) => !o.ok);
+
+        toast({
+          title: scheduledFor
+            ? "Scheduled on Facebook Page"
+            : anyFailed
+              ? "Published with partial warnings"
+              : "Published Successfully",
+          description: summary,
+          kind: anyFailed ? "info" : "success",
+        });
+      },
     });
   };
 
@@ -268,8 +324,8 @@ export default function VaultPage() {
 
       {/* Vault Cards */}
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {[1, 2, 3].map((i) => (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
             <div
               key={i}
               className="h-64 animate-pulse rounded-2xl bg-[var(--bg-surface)]"
@@ -284,7 +340,7 @@ export default function VaultPage() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {posts.map((post) => (
             <div
               key={post._id}
@@ -454,6 +510,7 @@ export default function VaultPage() {
         post={selectedPost}
         onClose={() => setSelectedPost(null)}
         onPublish={handlePublish}
+        onDelete={handleDelete}
       />
     </div>
   );

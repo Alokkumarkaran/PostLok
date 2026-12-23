@@ -6,6 +6,10 @@ import { AnalyzedSourcePost } from "../models/AnalyzedSourcePost";
 import { AutomationConfig } from "../models/AutomationConfig";
 import { TrackedSource } from "../models/TrackedSource";
 import {
+  deleteAnalyzedPostsAndRelations,
+  deleteTrackedSourceAndRelations,
+} from "../services/cleanupService";
+import {
   mapWatchlistToTargetPlatform,
   rewriteAndQueueAnalyzedPost,
   runAgentPipeline,
@@ -81,7 +85,10 @@ agentRouter.get(
         dbConfigured: false,
         config: {
           isEnabled: false,
+          scheduleMode: "interval",
           intervalMinutes: 0,
+          dailyTimes: [],
+          timezone: "Asia/Kolkata",
           targetLanguage: "Hindi",
           targetTone: "Sharp & Conversational",
           highInteractionMode: true,
@@ -120,7 +127,10 @@ agentRouter.patch(
     const body = (req.body || {}) as {
       action?: "pause" | "resume" | "stop";
       isEnabled?: boolean;
+      scheduleMode?: "interval" | "daily_times";
       intervalMinutes?: number;
+      dailyTimes?: string[];
+      timezone?: string;
       targetLanguage?: ContentLanguage;
       targetTone?: string;
       highInteractionMode?: boolean;
@@ -148,6 +158,26 @@ agentRouter.get(
       .limit(25)
       .lean();
     return res.json({ logs, dbConfigured: true });
+  })
+);
+
+agentRouter.delete(
+  "/logs",
+  asyncHandler(async (req: ScopedRequest, res) => {
+    await connectToDatabase();
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
+    const id = typeof req.query.id === "string" ? req.query.id.trim() : "";
+
+    if (id) {
+      const deleted = await AgentRunLog.findOneAndDelete({ _id: id, ...scope }).lean();
+      if (!deleted) {
+        return res.status(404).json({ error: "Run log not found." });
+      }
+      return res.json({ deleted: true, id });
+    }
+
+    const result = await AgentRunLog.deleteMany(scope);
+    return res.json({ deletedCount: result.deletedCount ?? 0 });
   })
 );
 
@@ -185,21 +215,43 @@ agentRouter.delete(
     const scope = req.collectionId ? { collectionId: req.collectionId } : {};
     const id = typeof req.query.id === "string" ? req.query.id : "";
     const demoOnly = req.query.demoOnly === "true";
+    const all = req.query.all === "true";
 
     if (demoOnly) {
-      const result = await AnalyzedSourcePost.deleteMany({
-        ...scope,
-        externalPostId: { $regex: /^demo-/ },
+      const result = await deleteAnalyzedPostsAndRelations(
+        { externalPostId: { $regex: /^demo-/ } },
+        scope
+      );
+      return res.json({
+        deletedCount: result.deletedAnalyzedCount,
+        deletedGeneratedCount: result.deletedGeneratedCount,
+        removedFilesCount: result.removedFilesCount,
       });
-      return res.json({ deletedCount: result.deletedCount });
+    }
+
+    if (all) {
+      const result = await deleteAnalyzedPostsAndRelations({}, scope);
+      return res.json({
+        deletedCount: result.deletedAnalyzedCount,
+        deletedGeneratedCount: result.deletedGeneratedCount,
+        removedFilesCount: result.removedFilesCount,
+      });
     }
 
     if (id) {
-      await AnalyzedSourcePost.findOneAndDelete({ _id: id, ...scope });
-      return res.json({ deleted: true });
+      const result = await deleteAnalyzedPostsAndRelations({ _id: id }, scope);
+      if (result.deletedAnalyzedCount === 0) {
+        return res.status(404).json({ error: "Analyzed post not found." });
+      }
+      return res.json({
+        deleted: true,
+        id,
+        deletedGeneratedCount: result.deletedGeneratedCount,
+        removedFilesCount: result.removedFilesCount,
+      });
     }
 
-    return res.status(400).json({ error: "Specify id or demoOnly=true" });
+    return res.status(400).json({ error: "Specify id, demoOnly=true, or all=true" });
   })
 );
 
@@ -302,6 +354,9 @@ agentRouter.post("/run", async (req: ScopedRequest, res) => {
           $set: {
             isRunning: true,
             stopRequested: false,
+            liveStage: "fetching",
+            liveProgress: 5,
+            liveMessage: "Initializing automation run...",
             ...(collectionId && collectionId !== "default" ? { collectionId } : {}),
           },
         },
@@ -334,13 +389,16 @@ agentRouter.post("/run", async (req: ScopedRequest, res) => {
       configKey,
       triggerType: "manual",
       sourceId: body.sourceId,
-      highInteractionMode: body.highInteractionMode ?? true,
-      maxPostsPerRun: body.maxPostsPerRun,
-      forceAutoPublish: body.forceAutoPublish,
+      highInteractionMode:
+        body.highInteractionMode ?? savedCfg?.highInteractionMode ?? true,
+      maxPostsPerRun: body.maxPostsPerRun ?? savedCfg?.maxPostsPerRun,
+      forceAutoPublish:
+        body.forceAutoPublish ?? savedCfg?.forceAutoPublish ?? false,
       publishPlatforms: effectivePlatforms,
-      autoGenerateReels: body.autoGenerateReels ?? true,
-      targetLanguage: body.targetLanguage,
-      targetTone: body.targetTone,
+      autoGenerateReels:
+        body.autoGenerateReels ?? savedCfg?.autoGenerateReels ?? true,
+      targetLanguage: body.targetLanguage ?? savedCfg?.targetLanguage,
+      targetTone: body.targetTone ?? savedCfg?.targetTone,
       pastedPost: body.pastedPost,
     });
 
@@ -558,24 +616,21 @@ agentRouter.patch(
 agentRouter.delete(
   "/sources/:id",
   asyncHandler(async (req: ScopedRequest, res) => {
-    const { id } = req.params;
+    const id = String(req.params.id || "");
     await connectToDatabase();
     const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
-    const deleted = await TrackedSource.findOneAndDelete({
-      _id: id,
-      ...scope,
-    }).lean();
-    if (!deleted) {
+    const result = await deleteTrackedSourceAndRelations(id, scope);
+    if (!result.deleted) {
       return res.status(404).json({ error: "Tracked source not found." });
     }
 
-    await AnalyzedSourcePost.deleteMany({
-      ...scope,
-      sourceId: id,
-      generatedPostId: null,
-    }).catch(() => {});
-
-    return res.json({ deleted: true, id });
+    return res.json({
+      deleted: true,
+      id,
+      deletedAnalyzedCount: result.deletedAnalyzedCount,
+      deletedGeneratedCount: result.deletedGeneratedCount,
+      removedFilesCount: result.removedFilesCount,
+    });
   })
 );

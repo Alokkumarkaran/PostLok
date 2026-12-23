@@ -18,8 +18,8 @@ import {
   Sparkles,
   Sun,
   User,
-  Zap,
 } from "lucide-react";
+import { BrandLogo } from "@frontend/components/shared/BrandLogo";
 import { useAuth } from "@frontend/components/auth/AuthProvider";
 import { useTheme } from "@frontend/components/layout/ThemeProvider";
 import { useToast } from "@frontend/components/layout/ToastProvider";
@@ -95,9 +95,9 @@ export function AuthLoadingScreen({
         transition={{ duration: 0.25 }}
         className="relative z-10 flex w-full max-w-sm flex-col items-center rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 p-8 text-center shadow-2xl backdrop-blur-2xl"
       >
-        <div className="relative mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/30">
-          <Zap className="h-7 w-7" />
-          <span className="absolute -inset-1.5 animate-ping rounded-2xl border border-indigo-400/35" />
+        <div className="relative mb-5 flex items-center justify-center">
+          <BrandLogo size="xl" />
+          <span className="pointer-events-none absolute -inset-1.5 animate-ping rounded-2xl border border-emerald-400/35" />
         </div>
         <h1 className="font-display text-lg font-bold tracking-tight">
           PostLok
@@ -227,9 +227,7 @@ export function AuthScreen() {
       {/* Left Product Showcase Panel (Desktop) */}
       <section className="relative z-10 hidden flex-col justify-between border-r border-[var(--border-subtle)] bg-[var(--bg-surface)]/45 p-10 backdrop-blur-xl lg:flex lg:w-[48%] xl:p-14">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-lg shadow-indigo-500/25">
-            <Zap className="h-5 w-5" />
-          </div>
+          <BrandLogo size="lg" />
           <div>
             <span className="block font-display text-base font-bold tracking-tight">
               PostLok
@@ -250,7 +248,7 @@ export function AuthScreen() {
             Write human posts, render pro Hindi &amp; English Reels, and automate growth.
           </h1>
           <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-            Sign in to unlock your AI Content Studio, multi-source Automation Agent, 5-scene FFmpeg video generator, Analytics, and Facebook Page scheduler.
+            Sign in to unlock your AI Content Studio, multi-source Automation Agent, dynamic multi-scene FFmpeg video generator, Analytics, and Facebook, Instagram &amp; YouTube publisher.
           </p>
 
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
@@ -263,7 +261,7 @@ export function AuthScreen() {
               {
                 icon: Film,
                 title: "9:16 FFmpeg Reels",
-                desc: "5 synced scenes, neural voiceover & dynamic typing captions.",
+                desc: "Dynamic scenes, Hindi/English voiceover & kinetic captions.",
               },
               {
                 icon: Bot,
@@ -303,9 +301,7 @@ export function AuthScreen() {
       {/* Right Login / Sign-Up Card */}
       <main className="relative z-10 flex flex-1 flex-col items-center justify-center px-4 py-10 sm:px-6">
         <div className="mb-6 flex items-center gap-2.5 lg:hidden">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/25">
-            <Zap className="h-5 w-5" />
-          </div>
+          <BrandLogo size="md" />
           <div>
             <span className="block font-display text-base font-bold leading-tight">
               PostLok

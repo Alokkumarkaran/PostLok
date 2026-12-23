@@ -31,6 +31,7 @@ RUN addgroup --system --gid 1001 nodejs && adduser --system --uid 1001 appuser
 COPY --from=prod-deps --chown=appuser:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=appuser:nodejs /app/dist ./dist
 COPY --from=builder --chown=appuser:nodejs /app/package.json ./package.json
+COPY --from=builder --chown=appuser:nodejs /app/assets ./assets
 RUN mkdir -p /app/public/generated && chown -R appuser:nodejs /app/public/generated
 
 USER appuser

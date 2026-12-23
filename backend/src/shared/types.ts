@@ -1,9 +1,11 @@
 import type {
   AspectRatio,
+  CaptionStyle,
   ContentLanguage,
   ImageModelId,
   ImageStyle,
   LengthPreset,
+  NarratorPitchPreset,
   PublishTargetPlatform,
   SocialPlatform,
   VideoDurationSec,
@@ -61,6 +63,12 @@ export interface BrandVoiceDTO {
   bannedWords: string[];
   defaultLanguage: ContentLanguage;
   defaultPlatform: SocialPlatform;
+  narratorVoice?: string;
+  narratorPitch?: NarratorPitchPreset;
+  voiceSampleDataUrl?: string;
+  voiceSampleName?: string;
+  captionStyle?: CaptionStyle;
+  captionAccentColor?: string;
   isDefault: boolean;
   createdAt: string;
   updatedAt: string;
@@ -385,6 +393,7 @@ export interface AccountCollectionDTO {
   defaultPlatform: SocialPlatform;
   publishPlatforms: PublishTargetPlatform[];
   platforms: CollectionPlatformStatusDTO;
+  encryptedAtRest?: boolean;
   stats: CollectionStatsDTO;
   createdAt: string;
   updatedAt: string;

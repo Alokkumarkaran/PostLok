@@ -1,7 +1,9 @@
 export const AI_MODELS = {
   triage: "gemini-3.5-flash-lite",
+  triageStable: "gemini-2.5-flash-lite",
   writerPrimary: "gemini-4-hydrogen",
   writerFallback: "gemini-3.8-flash",
+  writerStable: "gemini-2.5-flash",
   imageDefault: "cloudflare-flux-schnell",
   imageNanoBanana: "gemini-nano-banana-2.1",
   imageStudio: "gemini-3-pro-image",
@@ -180,15 +182,52 @@ export const VIDEO_MOTION_STYLES = [
 export type VideoMotionStyle = (typeof VIDEO_MOTION_STYLES)[number];
 
 export const CAPTION_STYLES = [
-  { id: "typing", label: "Voice-Synced Typing (Pro)" },
-  { id: "pill", label: "Dynamic Pop Phrases" },
-  { id: "clean", label: "Clean Floating Outline" },
+  { id: "typing", label: "Kinetic Multi-Color Pop (Pro)" },
+  { id: "pill", label: "Dynamic Multi-Color Flow" },
+  { id: "clean", label: "Minimalist Dual-Tone Glow" },
 ] as const;
 export type CaptionStyle = (typeof CAPTION_STYLES)[number]["id"];
 
 export const VIDEO_DURATIONS = [10, 12, 15, 18] as const;
 export type VideoDurationSec = (typeof VIDEO_DURATIONS)[number];
 
+export const MIN_VIDEO_SCENE_COUNT = 5;
 export const DEFAULT_VIDEO_SCENE_COUNT = 5;
+export const MAX_VIDEO_SCENE_COUNT = 9;
 
 export const FACEBOOK_FOLD_CHAR_LIMIT = 125;
+
+export const NARRATOR_VOICE_OPTIONS = [
+  { id: "auto", label: "Auto (Smart Content & Brand Match)" },
+  { id: "hi-IN-SwaraNeural", label: "Hindi · Swara (Lively Conversational)" },
+  { id: "hi-IN-MadhurNeural", label: "Hindi · Madhur (Bold Storyteller)" },
+  { id: "en-IN-PrabhatNeural", label: "Indian English · Prabhat (Crisp Male)" },
+  { id: "en-IN-NeerjaNeural", label: "Indian English · Neerja (Warm Female)" },
+  { id: "en-US-AndrewMultilingualNeural", label: "Multilingual · Andrew (Natural Creator)" },
+  { id: "en-US-EmmaMultilingualNeural", label: "Multilingual · Emma (Expressive Host)" },
+  { id: "en-US-AvaMultilingualNeural", label: "Multilingual · Ava (Warm Story)" },
+  { id: "en-US-BrianMultilingualNeural", label: "Multilingual · Brian (Calm Authority)" },
+] as const;
+
+export const NARRATOR_PITCH_PRESETS = [
+  { id: "warm", label: "Warm Conversational Flow (+7% pace)" },
+  { id: "natural", label: "Natural Crisp Flow (+10% pace)" },
+  { id: "energetic", label: "High-Energy Viral Flow (+13% pace)" },
+] as const;
+export type NarratorPitchPreset = (typeof NARRATOR_PITCH_PRESETS)[number]["id"];
+
+export const AUDIO_MOOD_OPTIONS = [
+  "Warm Storytelling",
+  "Inspiring Cinematic",
+  "Upbeat Creator",
+  "Calm Focus",
+] as const;
+export type AudioMoodOption = (typeof AUDIO_MOOD_OPTIONS)[number];
+
+export const CAPTION_ACCENT_PRESETS = [
+  { hex: "#fbbf24", label: "Amber Gold" },
+  { hex: "#38bdf8", label: "Sky Cyan" },
+  { hex: "#34d399", label: "Emerald" },
+  { hex: "#fb7185", label: "Coral Rose" },
+  { hex: "#a78bfa", label: "Electric Violet" },
+] as const;

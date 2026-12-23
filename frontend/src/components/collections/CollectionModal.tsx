@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Lock,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -351,6 +352,51 @@ export function CollectionModal() {
               })}
             </div>
 
+            {/* End-to-End Security & Combination Summary Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-emerald-500/[0.06] px-4 py-2 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 font-medium text-emerald-400">
+                <Lock className="h-3 w-3 shrink-0" />
+                Zero-Leakage Vault: RSA-OAEP-256 Wire + AES-256-GCM MongoDB Encryption
+              </span>
+              <div className="flex items-center gap-1 font-mono text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setTab("facebook")}
+                  className={`rounded px-1.5 py-0.5 font-semibold ${
+                    editingCollection?.platforms.facebook.configured || (fbPageId.trim() && fbToken.trim())
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "bg-[var(--bg-surface)] text-[var(--text-muted)]"
+                  }`}
+                >
+                  FB
+                </button>
+                <span className="text-[var(--text-muted)]">+</span>
+                <button
+                  type="button"
+                  onClick={() => setTab("instagram")}
+                  className={`rounded px-1.5 py-0.5 font-semibold ${
+                    editingCollection?.platforms.instagram.configured || (igAccountId.trim() && (igToken.trim() || fbToken.trim()))
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "bg-[var(--bg-surface)] text-[var(--text-muted)]"
+                  }`}
+                >
+                  IG
+                </button>
+                <span className="text-[var(--text-muted)]">+</span>
+                <button
+                  type="button"
+                  onClick={() => setTab("youtube")}
+                  className={`rounded px-1.5 py-0.5 font-semibold ${
+                    editingCollection?.platforms.youtube.configured || (ytClientId.trim() && ytClientSecret.trim() && ytRefreshToken.trim())
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "bg-[var(--bg-surface)] text-[var(--text-muted)]"
+                  }`}
+                >
+                  YT
+                </button>
+              </div>
+            </div>
+
             {/* Form Body */}
             <form
               onSubmit={handleSave}
@@ -561,7 +607,8 @@ export function CollectionModal() {
 
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-xs font-medium text-[var(--text-secondary)]">
+                      <label className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)]">
+                        <Lock className="h-3 w-3 text-emerald-400" />
                         Facebook Page Access Token
                       </label>
                       {editingCollection?.platforms.facebook.source === "collection" &&
@@ -666,7 +713,8 @@ export function CollectionModal() {
 
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label className="text-xs font-medium text-[var(--text-secondary)]">
+                      <label className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)]">
+                        <Lock className="h-3 w-3 text-emerald-400" />
                         Instagram Access Token (optional)
                       </label>
                       {editingCollection?.platforms.instagram.source === "collection" &&
@@ -763,7 +811,8 @@ export function CollectionModal() {
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <div className="mb-1 flex items-center justify-between">
-                        <label className="text-xs font-medium text-[var(--text-secondary)]">
+                        <label className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)]">
+                          <Lock className="h-3 w-3 text-emerald-400" />
                           Client Secret
                         </label>
                         {editingCollection?.platforms.youtube.source === "collection" &&
@@ -805,7 +854,8 @@ export function CollectionModal() {
 
                     <div>
                       <div className="mb-1 flex items-center justify-between">
-                        <label className="text-xs font-medium text-[var(--text-secondary)]">
+                        <label className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)]">
+                          <Lock className="h-3 w-3 text-emerald-400" />
                           OAuth Refresh Token
                         </label>
                         {editingCollection?.platforms.youtube.source === "collection" &&

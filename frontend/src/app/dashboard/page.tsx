@@ -23,6 +23,8 @@ import {
   Zap,
 } from "lucide-react";
 import { useCollections } from "@frontend/components/collections/CollectionProvider";
+import { WorkflowPipeline } from "@frontend/components/shared/WorkflowPipeline";
+import { buildAutomationWorkflowNodes } from "@frontend/lib/workflowMappers";
 import { apiFetch } from "@frontend/lib/apiClient";
 import type { GeneratedPostDTO } from "@shared/types";
 
@@ -52,13 +54,25 @@ interface DashboardAnalytics {
 interface AutomationSnapshot {
   isEnabled: boolean;
   isRunning: boolean;
+  autoGenerateReels?: boolean;
+  scheduleMode?: "interval" | "daily_times";
   intervalMinutes: number;
+  dailyTimes?: string[];
+  timezone?: string;
   liveStage: string;
   liveProgress: number;
   liveMessage: string;
   lastRunAt: string | null;
   nextRunAt: string | null;
   lastRunSummary: string;
+}
+
+function formatTime12h(hhmm: string): string {
+  const [hStr, mStr] = hhmm.split(":");
+  const h = Number(hStr);
+  const suffix = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${mStr} ${suffix}`;
 }
 
 function getInitials(name: string): string {
@@ -136,7 +150,10 @@ export default function DashboardPage() {
                     {activeCollection.handle}
                   </span>
                 ) : null}
-                {autoConfig?.isEnabled && autoConfig.intervalMinutes > 0 ? (
+                {autoConfig?.isEnabled &&
+                ((autoConfig.scheduleMode === "daily_times" &&
+                  (autoConfig.dailyTimes?.length ?? 0) > 0) ||
+                  autoConfig.intervalMinutes > 0) ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-400">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
                     Auto-Pilot ON
@@ -435,23 +452,52 @@ export default function DashboardPage() {
             <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
               {autoConfig?.isRunning
                 ? autoConfig.liveMessage || "Running automation cycle..."
-                : autoConfig?.isEnabled && autoConfig.intervalMinutes > 0
-                  ? `Scheduled every ${autoConfig.intervalMinutes} min independently for ${activeCollection?.name || "this collection"}.`
-                  : "Manual mode. Enable an independent Auto-Pilot schedule in Automation."}
+                : autoConfig?.isEnabled &&
+                    autoConfig.scheduleMode === "daily_times" &&
+                    (autoConfig.dailyTimes?.length ?? 0) > 0
+                  ? `Scheduled daily at ${autoConfig.dailyTimes!.map(formatTime12h).join(", ")} (${autoConfig.timezone === "Asia/Kolkata" ? "IST" : autoConfig.timezone || "IST"}) for ${activeCollection?.name || "this collection"}.`
+                  : autoConfig?.isEnabled && autoConfig.intervalMinutes > 0
+                    ? `Scheduled every ${autoConfig.intervalMinutes} min independently for ${activeCollection?.name || "this collection"}.`
+                    : "Manual mode. Enable an independent Auto-Pilot schedule in Automation."}
             </p>
-            {autoConfig?.isRunning ? (
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all"
-                  style={{ width: `${Math.max(8, autoConfig.liveProgress || 0)}%` }}
-                />
-              </div>
-            ) : autoConfig?.lastRunSummary ? (
-              <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-                <Clock className="h-3 w-3" />
-                {autoConfig.lastRunSummary}
-              </p>
-            ) : null}
+            {autoConfig?.isRunning ||
+            autoConfig?.liveStage === "failed" ||
+            autoConfig?.liveStage === "partial_error"
+              ? (() => {
+                  const mapped = buildAutomationWorkflowNodes({
+                    liveStage: autoConfig.liveStage,
+                    liveProgress: autoConfig.liveProgress,
+                    liveMessage: autoConfig.liveMessage,
+                    isRunning: Boolean(autoConfig.isRunning),
+                    autoGenerateReels: autoConfig.autoGenerateReels,
+                  });
+                  return (
+                    <div className="mt-3">
+                      <WorkflowPipeline
+                        compact
+                        progressPct={mapped.progressPct}
+                        statusLabel={
+                          mapped.hasError && mapped.resolvedError
+                            ? mapped.resolvedError
+                            : autoConfig.liveMessage || "Running automation workflow..."
+                        }
+                        nodes={mapped.nodes}
+                        isRunning={Boolean(autoConfig.isRunning)}
+                        hasError={mapped.hasError}
+                        hasPartialError={mapped.hasPartialError}
+                        errorMessage={mapped.resolvedError}
+                      />
+                    </div>
+                  );
+                })()
+              : autoConfig?.lastRunSummary
+                ? (
+                    <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                      <Clock className="h-3 w-3" />
+                      {autoConfig.lastRunSummary}
+                    </p>
+                  )
+                : null}
           </div>
         </div>
       </div>

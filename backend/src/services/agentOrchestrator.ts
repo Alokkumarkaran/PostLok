@@ -7,6 +7,7 @@ import {
   type AspectRatio,
   type ContentLanguage,
   type ImageStyle,
+  type NarratorPitchPreset,
   type PublishTargetPlatform,
   type SocialPlatform,
   type WatchlistPlatform,
@@ -102,6 +103,29 @@ function computeInteractionPriority(
   return worthinessScore + engagementBonus;
 }
 
+function formatPipelineError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || "Unknown error");
+  const trimmed = raw.trim();
+  const jsonStart = trimmed.indexOf("{");
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(trimmed.slice(jsonStart)) as {
+        error?: { code?: number; message?: string; status?: string };
+      };
+      if (parsed?.error?.message) {
+        const prefix = parsed.error.code
+          ? `AI ${parsed.error.code}${parsed.error.status ? ` ${parsed.error.status}` : ""}`
+          : "AI Error";
+        const head = jsonStart > 0 ? `${trimmed.slice(0, jsonStart).trim()} ` : "";
+        return `${head}${prefix}: ${parsed.error.message}`;
+      }
+    } catch {
+      // Fallback to raw trimmed string
+    }
+  }
+  return trimmed;
+}
+
 function quickHeuristicNoiseCheck(originalText: string): AgentAnalysisDTO | null {
   const clean = originalText.trim();
   if (clean.length < 25) {
@@ -143,6 +167,30 @@ function quickHeuristicNoiseCheck(originalText: string): AgentAnalysisDTO | null
   return null;
 }
 
+const BATCH_TRIAGE_RESPONSE_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    items: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          i: { type: Type.NUMBER },
+          noise: { type: Type.BOOLEAN },
+          score: { type: Type.NUMBER },
+          topic: { type: Type.STRING },
+          hook: { type: Type.STRING },
+          trig: { type: Type.STRING },
+          angle: { type: Type.STRING },
+          kw: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: ["i", "noise", "score", "topic", "hook", "trig", "angle", "kw"],
+      },
+    },
+  },
+  required: ["items"],
+};
+
 export async function analyzeRawPostWithGemini(params: {
   platform: WatchlistPlatform;
   originalText: string;
@@ -155,16 +203,18 @@ export async function analyzeRawPostWithGemini(params: {
 
   const metricsStr = params.metrics
     ? `L:${params.metrics.likes} C:${params.metrics.comments} S:${params.metrics.shares} V:${params.metrics.views}`
-    : "No metrics";
+    : "";
 
   const { data } = await generateStructuredJson<AgentAnalysisDTO>({
     model: AI_MODELS.triage,
-    fallbackModel: AI_MODELS.writerFallback,
-    systemInstruction: `Social Content Analyst. Score scraped post (worthinessScore 0-100, isNoiseOrAd true if promo/spam/filler), identify hookPatternUsed, emotionalTrigger, 4-6 high-reach extractedKeywords, and 1 fresh contrarian/story recommendedAngle.`,
-    prompt: `${params.platform} | ${metricsStr}\n"""\n${params.originalText.trim().slice(0, 750)}\n"""`,
+    fallbackModel: AI_MODELS.triageStable,
+    fallbackModels: [AI_MODELS.writerStable, AI_MODELS.writerFallback],
+    systemInstruction: `Social Analyst. Compact JSON: worthinessScore (0-100), isNoiseOrAd, coreTopic, hookPatternUsed, emotionalTrigger, 4 SEO extractedKeywords, 1 recommendedAngle, short whyItPerformed.`,
+    prompt: `${params.platform} ${metricsStr}\n${params.originalText.trim().slice(0, 420)}`,
     responseSchema: TRIAGE_RESPONSE_SCHEMA,
-    temperature: 0.35,
-    maxOutputTokens: 450,
+    temperature: 0.25,
+    maxOutputTokens: 240,
+    thinkingBudget: 0,
   });
 
   return {
@@ -177,6 +227,79 @@ export async function analyzeRawPostWithGemini(params: {
     extractedKeywords: (data.extractedKeywords || []).slice(0, 6),
     recommendedAngle: data.recommendedAngle || "",
   };
+}
+
+async function analyzeBatchPostsWithGemini(params: {
+  platform: WatchlistPlatform;
+  items: ScrapedPostItem[];
+}): Promise<AgentAnalysisDTO[]> {
+  if (params.items.length === 0) return [];
+  if (params.items.length === 1) {
+    const one = await analyzeRawPostWithGemini({
+      platform: params.platform,
+      originalText: params.items[0].originalText,
+      metrics: params.items[0].metrics,
+    });
+    return [one];
+  }
+
+  const compactPayload = params.items.map((item, i) => ({
+    i,
+    m: item.metrics
+      ? `L${item.metrics.likes} C${item.metrics.comments} V${item.metrics.views}`
+      : "",
+    t: item.originalText.trim().replace(/\s+/g, " ").slice(0, 220),
+  }));
+
+  const { data } = await generateStructuredJson<{
+    items: Array<{
+      i: number;
+      noise: boolean;
+      score: number;
+      topic: string;
+      hook: string;
+      trig: string;
+      angle: string;
+      kw: string[];
+    }>;
+  }>({
+    model: AI_MODELS.triage,
+    fallbackModel: AI_MODELS.triageStable,
+    fallbackModels: [AI_MODELS.writerStable, AI_MODELS.writerFallback],
+    systemInstruction: `Score ${params.platform} posts in compact JSON. For each i: noise(ad/promo bool), score(0-100), short topic, hook, trig, 1 fresh angle, 4 SEO kw.`,
+    prompt: JSON.stringify(compactPayload),
+    responseSchema: BATCH_TRIAGE_RESPONSE_SCHEMA,
+    temperature: 0.25,
+    maxOutputTokens: Math.min(1200, 140 * params.items.length),
+    thinkingBudget: 0,
+  });
+
+  const byIdx = new Map((data.items || []).map((entry) => [entry.i, entry]));
+  return params.items.map((_, idx) => {
+    const row = byIdx.get(idx);
+    if (!row) {
+      return {
+        isNoiseOrAd: false,
+        worthinessScore: 68,
+        coreTopic: "General Topic",
+        hookPatternUsed: "Observation",
+        emotionalTrigger: "Curiosity",
+        whyItPerformed: "Scored via compact batch triage.",
+        extractedKeywords: [],
+        recommendedAngle: "",
+      };
+    }
+    return {
+      isNoiseOrAd: Boolean(row.noise),
+      worthinessScore: Math.max(0, Math.min(100, Math.round(row.score || 60))),
+      coreTopic: row.topic || "General Topic",
+      hookPatternUsed: row.hook || "Observation",
+      emotionalTrigger: row.trig || "Curiosity",
+      whyItPerformed: `Batch triage score ${Math.round(row.score || 60)}/100.`,
+      extractedKeywords: (row.kw || []).slice(0, 5),
+      recommendedAngle: row.angle || "",
+    };
+  });
 }
 
 async function resolveEffectiveCollection(collectionId?: string | null): Promise<{
@@ -202,6 +325,11 @@ async function loadDefaultBrandVoice(collectionId?: string | null): Promise<{
   context?: BrandVoiceContext;
   defaultLanguage: ContentLanguage;
   defaultPlatform: SocialPlatform;
+  narratorVoice?: string;
+  narratorPitch?: NarratorPitchPreset;
+  voiceSampleDataUrl?: string;
+  captionStyle?: "typing" | "pill" | "clean";
+  captionAccentColor?: string;
 }> {
   const scope = collectionId && collectionId !== "default" ? { collectionId } : {};
   const voice =
@@ -226,6 +354,11 @@ async function loadDefaultBrandVoice(collectionId?: string | null): Promise<{
     },
     defaultLanguage: voice.defaultLanguage || "English",
     defaultPlatform: voice.defaultPlatform || "facebook",
+    narratorVoice: voice.narratorVoice || "auto",
+    narratorPitch: voice.narratorPitch || "warm",
+    voiceSampleDataUrl: voice.voiceSampleDataUrl || undefined,
+    captionStyle: voice.captionStyle || undefined,
+    captionAccentColor: voice.captionAccentColor || undefined,
   };
 }
 
@@ -321,7 +454,7 @@ export async function rewriteAndQueueAnalyzedPost(params: {
 
   if (
     params.highInteractionPolish &&
-    (generated.analytics.hookScore < 76 || generated.analytics.humanFeelScore < 80)
+    (generated.analytics.hookScore < 70 || generated.analytics.humanFeelScore < 74)
   ) {
     await reportLiveProgress(
       "rewriting",
@@ -347,12 +480,13 @@ export async function rewriteAndQueueAnalyzedPost(params: {
     );
   }
 
-  // Stage 4: Visual Generation (5× Cloudflare 9:16 Scenes when Reels mode enabled)
+  // Stage 4: Visual Generation (Dynamic 5–9 Cloudflare 9:16 Scenes when Reels mode enabled)
+  const targetSceneCount = Math.max(1, generated.videoPlan.videoScenes.length);
   await reportLiveProgress(
     "imaging",
     72,
     wantReels
-      ? "Stage 4/6: Generating 5 distinct Cloudflare 9:16 scene visuals..."
+      ? `Stage 4/6: Generating ${targetSceneCount} distinct Cloudflare 9:16 scene visuals...`
       : "Stage 4/5: Rendering scroll-stopping feed visual...",
     effective.configKey,
     effective.id
@@ -372,6 +506,16 @@ export async function rewriteAndQueueAnalyzedPost(params: {
         aspectRatio: "9:16",
         model: AI_MODELS.imageDefault,
         hookContext: generated.hookLine,
+        onSceneProgress: (doneCount, totalCount) => {
+          const pct = 72 + Math.round((doneCount / Math.max(1, totalCount)) * 11);
+          void reportLiveProgress(
+            "imaging",
+            pct,
+            `Stage 4/6: Scene ${doneCount}/${totalCount} 9:16 visual ready...`,
+            effective.configKey,
+            effective.id
+          );
+        },
       });
       resolvedVideoScenes = storyboard.scenes;
       imageUrl =
@@ -414,7 +558,12 @@ export async function rewriteAndQueueAnalyzedPost(params: {
         language: selectedLanguage,
         hookOverlay: generated.videoPlan.videoHookOverlay,
         motionStyle: generated.videoPlan.videoMotionStyle,
-        accentColor: generated.videoPlan.videoAccentColor,
+        captionStyle: voiceInfo.captionStyle || "typing",
+        accentColor: voiceInfo.captionAccentColor || generated.videoPlan.videoAccentColor,
+        narratorVoice: voiceInfo.narratorVoice,
+        narratorPitch: voiceInfo.narratorPitch,
+        voiceSampleDataUrl: voiceInfo.voiceSampleDataUrl,
+        audioMood: generated.videoPlan.audioMood,
         onProgress: (pct, msg) => {
           void reportLiveProgress(
             "audio",
@@ -518,18 +667,35 @@ export async function rewriteAndQueueAnalyzedPost(params: {
         if (out.ok) {
           params.addLog(
             "info",
-            `Auto-published to ${out.platform.toUpperCase()} (${out.postUrl || out.platformPostId}).`
+            `${out.platform.toUpperCase()} published successfully (${out.postUrl || out.platformPostId}).`
           );
         } else {
           params.addLog(
-            "warn",
-            `${out.platform.toUpperCase()} auto-publish skipped/failed: ${out.error}`
+            "error",
+            `${out.platform.toUpperCase()} publish failed: ${formatPipelineError(out.error)}`
           );
         }
       }
+
+      const publishSummary = outcomes
+        .map((out) =>
+          out.ok
+            ? `${out.platform.toUpperCase()}: Posted`
+            : `${out.platform.toUpperCase()}: Failed (${formatPipelineError(out.error)})`
+        )
+        .join(" · ");
+      if (publishSummary) {
+        await reportLiveProgress(
+          "publishing",
+          98,
+          publishSummary,
+          effective.configKey,
+          effective.id
+        );
+      }
     } catch (pubErr) {
-      const msg = pubErr instanceof Error ? pubErr.message : "Publish failed";
-      params.addLog("warn", `Auto-publish failed, queued as ready: ${msg}`);
+      const msg = formatPipelineError(pubErr);
+      params.addLog("error", `Auto-publish failed, queued as ready: ${msg}`);
     }
   }
 
@@ -620,10 +786,15 @@ export async function runAgentPipeline(options: {
     ? { id: options.collectionId, configKey: options.configKey }
     : await resolveEffectiveCollection(options.collectionId);
 
-  const entries: IAgentRunLogEntry[] = [];
-  const addLog = (level: "info" | "warn" | "error", message: string) => {
-    entries.push({ timestamp: new Date(), level, message });
-  };
+  const pendingLogs: IAgentRunLogEntry[] = [];
+  const errorMessages: string[] = [];
+  const warningMessages: string[] = [];
+  let sourcesScanned = 0;
+  let newPostsFound = 0;
+  let postsSkippedNoise = 0;
+  let postsGenerated = 0;
+  let postsAutoPublished = 0;
+  let hadError = false;
 
   const runLog = await AgentRunLog.create({
     collectionId: effective.id,
@@ -638,12 +809,29 @@ export async function runAgentPipeline(options: {
     startedAt: new Date(),
   });
 
-  let sourcesScanned = 0;
-  let newPostsFound = 0;
-  let postsSkippedNoise = 0;
-  let postsGenerated = 0;
-  let postsAutoPublished = 0;
-  let hadError = false;
+  const flushPendingLogs = async () => {
+    if (pendingLogs.length === 0) return;
+    const batch = pendingLogs.splice(0, pendingLogs.length);
+    try {
+      await AgentRunLog.findByIdAndUpdate(runLog._id, {
+        $push: { logs: { $each: batch } },
+      });
+    } catch {
+      // ignore non-fatal live log stream error
+    }
+  };
+
+  const addLog = (level: "info" | "warn" | "error", message: string) => {
+    const entry: IAgentRunLogEntry = { timestamp: new Date(), level, message };
+    pendingLogs.push(entry);
+    if (level === "error") {
+      hadError = true;
+      errorMessages.push(message);
+    } else if (level === "warn") {
+      warningMessages.push(message);
+    }
+    void flushPendingLogs();
+  };
 
   try {
     // Mode A: Instant "Test with Pasted Post or URL" full pipeline
@@ -703,13 +891,20 @@ export async function runAgentPipeline(options: {
         .slice(0, 16)}-${Date.now()}`;
 
       sourcesScanned = 1;
-      newPostsFound = 1;
+      await reportLiveProgress(
+        "analyzing",
+        30,
+        "Stage 2/5: Gemini analyzing pasted post...",
+        effective.configKey,
+        effective.id
+      );
 
       const analysis = await analyzeRawPostWithGemini({
         platform: resolvedPlatform,
         originalText: resolvedText,
         metrics: resolvedMetrics,
       });
+      newPostsFound = 1;
 
       const isNoise = analysis.isNoiseOrAd;
       const analyzedDoc = await AnalyzedSourcePost.create({
@@ -841,72 +1036,112 @@ export async function runAgentPipeline(options: {
           const cap = options.maxPostsPerRun ?? (options.highInteractionMode ? 2 : 5);
           const maxTriagePerSource = Math.max(4, cap * 2);
 
-          for (const item of posts) {
-            if (sourceAnalyzed >= maxTriagePerSource) {
-              break;
-            }
+          const unseenItems: ScrapedPostItem[] = [];
+          for (let itemIdx = 0; itemIdx < posts.length; itemIdx++) {
+            if (unseenItems.length >= maxTriagePerSource) break;
+            const item = posts[itemIdx];
             const existing = await AnalyzedSourcePost.findOne({
               sourceId: source._id,
               externalPostId: item.externalPostId,
             }).lean();
-
-            if (existing) {
-              continue;
+            if (!existing) {
+              unseenItems.push(item);
             }
+          }
 
-            newPostsFound += 1;
-            sourceAnalyzed += 1;
-
-            // Stage 2: Triage & Score (gemini-3.5-flash-lite)
-            const analysis = await analyzeRawPostWithGemini({
-              platform: source.platform,
-              originalText: item.originalText,
-              metrics: item.metrics,
-            });
-
-            const belowThreshold =
-              analysis.isNoiseOrAd ||
-              analysis.worthinessScore < (source.minWorthinessScore ?? 70);
-
-            const analyzedDoc = await AnalyzedSourcePost.create({
-              collectionId: effective.id,
-              sourceId: source._id,
-              platform: source.platform,
-              externalPostId: item.externalPostId,
-              originalUrl: item.originalUrl,
-              originalText: item.originalText,
-              publishedAt: item.publishedAt,
-              metrics: item.metrics,
-              agentAnalysis: analysis,
-              pipelineStatus: analysis.isNoiseOrAd ? "skipped_noise" : "analyzed",
-            });
-
-            if (analysis.isNoiseOrAd) {
+          // Filter obvious shorts/promo noise locally with 0 AI tokens first
+          const aiBatchItems: ScrapedPostItem[] = [];
+          for (const item of unseenItems) {
+            const localNoise = quickHeuristicNoiseCheck(item.originalText);
+            if (localNoise) {
+              newPostsFound += 1;
+              sourceAnalyzed += 1;
               postsSkippedNoise += 1;
+              await AnalyzedSourcePost.create({
+                collectionId: effective.id,
+                sourceId: source._id,
+                platform: source.platform,
+                externalPostId: item.externalPostId,
+                originalUrl: item.originalUrl,
+                originalText: item.originalText,
+                publishedAt: item.publishedAt,
+                metrics: item.metrics,
+                agentAnalysis: localNoise,
+                pipelineStatus: "skipped_noise",
+              });
               addLog(
                 "info",
-                `Skipped ad/noise post (${item.externalPostId}) — score ${analysis.worthinessScore}/100.`
+                `Skipped noise/short locally with 0 tokens (${item.externalPostId}).`
               );
-              continue;
+            } else {
+              aiBatchItems.push(item);
             }
+          }
 
-            const priority = computeInteractionPriority(
-              item.metrics,
-              analysis.worthinessScore
-            );
-            addLog(
-              "info",
-              `Scored ${analysis.worthinessScore}/100 | Interaction priority ${priority} ("${analysis.coreTopic}").`
+          if (aiBatchItems.length > 0) {
+            await reportLiveProgress(
+              "analyzing",
+              45,
+              `Stage 2/5: Compact JSON scoring ${aiBatchItems.length} post(s) from "${source.name}" in 1 Gemini call...`,
+              effective.configKey,
+              effective.id
             );
 
-            if (!belowThreshold && canRewriteForSource) {
-              highInteractionCandidates.push({
-                analyzedDocId: String(analyzedDoc._id),
+            const analyses = await analyzeBatchPostsWithGemini({
+              platform: source.platform,
+              items: aiBatchItems,
+            });
+
+            for (let idx = 0; idx < aiBatchItems.length; idx++) {
+              const item = aiBatchItems[idx];
+              const analysis = analyses[idx];
+              newPostsFound += 1;
+              sourceAnalyzed += 1;
+
+              const belowThreshold =
+                analysis.isNoiseOrAd ||
+                analysis.worthinessScore < (source.minWorthinessScore ?? 70);
+
+              const analyzedDoc = await AnalyzedSourcePost.create({
+                collectionId: effective.id,
+                sourceId: source._id,
+                platform: source.platform,
+                externalPostId: item.externalPostId,
+                originalUrl: item.originalUrl,
                 originalText: item.originalText,
-                analysis,
-                priority,
-                shouldPublish: shouldPublishForSource,
+                publishedAt: item.publishedAt,
+                metrics: item.metrics,
+                agentAnalysis: analysis,
+                pipelineStatus: analysis.isNoiseOrAd ? "skipped_noise" : "analyzed",
               });
+
+              if (analysis.isNoiseOrAd) {
+                postsSkippedNoise += 1;
+                addLog(
+                  "info",
+                  `Skipped ad/noise post (${item.externalPostId}) — score ${analysis.worthinessScore}/100.`
+                );
+                continue;
+              }
+
+              const priority = computeInteractionPriority(
+                item.metrics,
+                analysis.worthinessScore
+              );
+              addLog(
+                "info",
+                `Scored ${analysis.worthinessScore}/100 | Interaction priority ${priority} ("${analysis.coreTopic}").`
+              );
+
+              if (!belowThreshold && canRewriteForSource) {
+                highInteractionCandidates.push({
+                  analyzedDocId: String(analyzedDoc._id),
+                  originalText: item.originalText,
+                  analysis,
+                  priority,
+                  shouldPublish: shouldPublishForSource,
+                });
+              }
             }
           }
 
@@ -1046,8 +1281,15 @@ export async function runAgentPipeline(options: {
           });
         } catch (srcErr) {
           hadError = true;
-          const msg = srcErr instanceof Error ? srcErr.message : "Source error";
+          const msg = formatPipelineError(srcErr);
           addLog("error", `Error scanning "${source.name}": ${msg}`);
+          await reportLiveProgress(
+            "failed",
+            Math.max(20, Math.min(92, Math.round((sourcesScanned / Math.max(1, dueSources.length)) * 85))),
+            `Error scanning "${source.name}": ${msg}`,
+            effective.configKey,
+            effective.id
+          );
           await TrackedSource.findByIdAndUpdate(source._id, {
             lastCheckedAt: new Date(),
             lastStatus: `Error: ${msg.slice(0, 120)}`,
@@ -1057,19 +1299,37 @@ export async function runAgentPipeline(options: {
     }
 
     const finalStatus = hadError
-      ? postsGenerated > 0 || newPostsFound > 0
+      ? postsGenerated > 0
         ? "partial_error"
         : "failed"
       : "completed";
 
+    const firstErrorSummary = errorMessages[0] || "Automation completed with errors.";
+    const liveEndStage: LiveAutomationStage =
+      finalStatus === "failed"
+        ? "failed"
+        : finalStatus === "partial_error"
+          ? "partial_error"
+          : "completed";
+
+    const liveEndMessage =
+      finalStatus === "failed"
+        ? `Error: ${firstErrorSummary}`
+        : finalStatus === "partial_error"
+          ? `Done with error (${postsGenerated} rewritten, ${postsAutoPublished} auto-posted): ${firstErrorSummary}`
+          : warningMessages.length > 0
+            ? `Done (${warningMessages.length} warning): ${postsGenerated} rewritten, ${postsAutoPublished} auto-posted.`
+            : `Done: ${postsGenerated} rewritten, ${postsAutoPublished} auto-posted.`;
+
     await reportLiveProgress(
-      finalStatus === "failed" ? "failed" : "completed",
+      liveEndStage,
       100,
-      `Done: ${postsGenerated} rewritten, ${postsAutoPublished} auto-posted.`,
+      liveEndMessage,
       effective.configKey,
       effective.id
     );
 
+    const remainingLogs = pendingLogs.splice(0, pendingLogs.length);
     const updatedLog = await AgentRunLog.findByIdAndUpdate(
       runLog._id,
       {
@@ -1079,7 +1339,9 @@ export async function runAgentPipeline(options: {
         postsSkippedNoise,
         postsGenerated,
         postsAutoPublished,
-        $push: { logs: { $each: entries } },
+        ...(remainingLogs.length > 0
+          ? { $push: { logs: { $each: remainingLogs } } }
+          : {}),
         completedAt: new Date(),
       },
       { new: true }
@@ -1087,7 +1349,7 @@ export async function runAgentPipeline(options: {
 
     return updatedLog;
   } catch (fatalErr) {
-    const msg = fatalErr instanceof Error ? fatalErr.message : "Fatal pipeline error";
+    const msg = formatPipelineError(fatalErr);
     addLog("error", msg);
     await reportLiveProgress(
       "failed",
@@ -1096,6 +1358,7 @@ export async function runAgentPipeline(options: {
       effective.configKey,
       effective.id
     );
+    const remainingLogs = pendingLogs.splice(0, pendingLogs.length);
     const failedLog = await AgentRunLog.findByIdAndUpdate(
       runLog._id,
       {
@@ -1105,7 +1368,9 @@ export async function runAgentPipeline(options: {
         postsSkippedNoise,
         postsGenerated,
         postsAutoPublished,
-        $push: { logs: { $each: entries } },
+        ...(remainingLogs.length > 0
+          ? { $push: { logs: { $each: remainingLogs } } }
+          : {}),
         completedAt: new Date(),
       },
       { new: true }

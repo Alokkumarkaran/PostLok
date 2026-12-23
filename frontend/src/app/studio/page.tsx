@@ -15,9 +15,12 @@ import {
   PenSquare,
   Send,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { ActiveCollectionBadge } from "@frontend/components/collections/ActiveCollectionBadge";
 import { useCollections } from "@frontend/components/collections/CollectionProvider";
+import { useConfirmDelete } from "@frontend/components/layout/ConfirmDeleteProvider";
+import { useConfirmPublish } from "@frontend/components/layout/ConfirmPublishProvider";
 import { useToast } from "@frontend/components/layout/ToastProvider";
 import { DwellAnalyticsPanel } from "@frontend/components/studio/DwellAnalyticsPanel";
 import { GenerationProgress } from "@frontend/components/studio/GenerationProgress";
@@ -30,6 +33,7 @@ import {
 } from "@frontend/components/studio/VideoStudioCard";
 import { VisualStudioCard } from "@frontend/components/studio/VisualStudioCard";
 import { PlatformPublishSelector } from "@frontend/components/shared/PlatformPublishSelector";
+import { PublishOutcomesList } from "@frontend/components/shared/PublishOutcomesList";
 import { AI_MODELS, type PublishTargetPlatform } from "@shared/constants";
 import { apiFetch } from "@frontend/lib/apiClient";
 import type {
@@ -63,6 +67,8 @@ function StudioWorkspaceInner() {
   const searchParams = useSearchParams();
   const postIdFromUrl = searchParams.get("postId");
   const { toast } = useToast();
+  const { confirmDelete } = useConfirmDelete();
+  const { confirmPublish } = useConfirmPublish();
   const { activeCollection, refreshCollections } = useCollections();
 
   const [input, setInput] = useState<StudioGenerateInput>(DEFAULT_INPUT);
@@ -75,9 +81,15 @@ function StudioWorkspaceInner() {
   const [extractedSource, setExtractedSource] =
     useState<ExtractedUrlPostDTO | null>(null);
   const [progressStep, setProgressStep] = useState(0);
+  const [pipelineErrorStep, setPipelineErrorStep] = useState<number | null>(null);
+  const [pipelineWarning, setPipelineWarning] = useState<{
+    step: number;
+    message: string;
+  } | null>(null);
   const [isRefining, setIsRefining] = useState(false);
   const [isGeneratingImage, setIsGeneratingImage] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [highlightedKeyword, setHighlightedKeyword] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [publishPlatforms, setPublishPlatforms] = useState<PublishTargetPlatform[]>(
@@ -198,12 +210,15 @@ function StudioWorkspaceInner() {
     if (!hasPayload) return;
     setIsGenerating(true);
     setProgressStep(0);
+    setPipelineErrorStep(null);
+    setPipelineWarning(null);
     setHighlightedKeyword(null);
     const jobId =
       typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
         : `job-${Date.now()}`;
 
+    let latestObservedStep = 0;
     setReelStatus({
       stage: "scenes",
       progress: 10,
@@ -219,15 +234,25 @@ function StudioWorkspaceInner() {
         const pData = await pRes.json();
         const prog = pData?.progress;
         if (prog) {
-          setProgressStep(prog.step ?? 0);
+          const nextStep = prog.step ?? 0;
+          latestObservedStep = nextStep;
+          setProgressStep(nextStep);
+          if (prog.error) {
+            setPipelineErrorStep(nextStep);
+          }
+          if (prog.warning) {
+            setPipelineWarning({ step: nextStep >= 3 ? 4 : 2, message: prog.warning });
+          }
           setReelStatus({
-            stage: prog.done
-              ? "done"
-              : prog.step >= 4
-                ? "rendering"
-                : prog.step >= 3
-                  ? "audio"
-                  : "scenes",
+            stage: prog.error
+              ? "error"
+              : prog.done
+                ? "done"
+                : nextStep >= 4
+                  ? "rendering"
+                  : nextStep >= 3
+                    ? "audio"
+                    : "scenes",
             progress: prog.progressPct ?? 12,
             message: prog.message || "Running AI & FFmpeg pipeline...",
           });
@@ -262,6 +287,12 @@ function StudioWorkspaceInner() {
       if (data.savedToDatabase) {
         setVaultCounts((c) => ({ ...c, total: c.total + 1, ready: c.ready + 1 }));
       }
+      if (data.imageWarning || data.videoWarning) {
+        setPipelineWarning({
+          step: data.videoWarning ? 4 : 2,
+          message: data.videoWarning || data.imageWarning,
+        });
+      }
       if (data.post?.videoUrl) {
         setReelStatus({
           stage: "done",
@@ -295,14 +326,16 @@ function StudioWorkspaceInner() {
         });
       }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed";
+      setPipelineErrorStep((prev) => prev ?? latestObservedStep);
       setReelStatus({
         stage: "error",
-        progress: 0,
-        message: err instanceof Error ? err.message : "Failed",
+        progress: Math.max(12, progressStep * 20),
+        message: msg,
       });
       toast({
         title: "Generation failed",
-        description: err instanceof Error ? err.message : "Unknown error",
+        description: msg,
         kind: "error",
       });
     } finally {
@@ -468,49 +501,70 @@ function StudioWorkspaceInner() {
       .join(" · ");
   };
 
-  const handlePublishToPlatforms = async () => {
+  const handlePublishToPlatforms = () => {
     if (!activePost) return;
-    setIsPublishing(true);
-    try {
-      const saved = await handleSaveEdits();
-      const targetId = saved?._id || activePost._id;
-      if (targetId.startsWith("temp-")) {
-        throw new Error("Save the post to MongoDB first before publishing.");
-      }
-
-      const res = await apiFetch(`/api/vault/${targetId}/publish`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ platforms: publishPlatforms }),
-      });
-      const data = (await res.json()) as {
-        post?: GeneratedPostDTO;
-        outcomes?: PlatformPublishOutcome[];
-        error?: string;
-      };
-      if (data.post) setActivePost(data.post);
-      if (!res.ok) throw new Error(data.error || "Publish failed");
-
-      setVaultCounts((c) => ({ ...c, posted: c.posted + 1 }));
-      void refreshCollections();
-      const summary = summarizeOutcomes(data.outcomes);
-      const anyFailed = data.outcomes?.some((o) => !o.ok);
-      toast({
-        title: anyFailed
-          ? "Published with partial warnings"
-          : "Published to Selected Platforms",
-        description: summary || `Post ID: ${targetId}`,
-        kind: anyFailed ? "info" : "success",
-      });
-    } catch (err) {
-      toast({
-        title: "Publish failed",
-        description: err instanceof Error ? err.message : "Error",
-        kind: "error",
-      });
-    } finally {
-      setIsPublishing(false);
+    if (publishPlatforms.length === 0) {
+      toast({ title: "Select at least one platform to publish", kind: "info" });
+      return;
     }
+    confirmPublish({
+      title: "Review & Confirm Publish",
+      description:
+        "Studio never auto-posts. Review your target account, platforms, and hook before publishing.",
+      platforms: publishPlatforms,
+      hookLine: activePost.hookLine,
+      youtubeTitle: activePost.youtubeTitle,
+      mediaLabel: activePost.videoUrl
+        ? "Post + 9:16 FFmpeg MP4 Reel"
+        : activePost.imageUrl
+          ? "Post + Generated Visual"
+          : "Text Post",
+      onReviewPreview: () => setWorkspaceTab("preview"),
+      onConfirm: async () => {
+        setIsPublishing(true);
+        try {
+          const saved = await handleSaveEdits();
+          const targetId = saved?._id || activePost._id;
+          if (targetId.startsWith("temp-")) {
+            throw new Error("Save the post to MongoDB first before publishing.");
+          }
+
+          const res = await apiFetch(`/api/vault/${targetId}/publish`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ platforms: publishPlatforms }),
+          });
+          const data = (await res.json()) as {
+            post?: GeneratedPostDTO;
+            outcomes?: PlatformPublishOutcome[];
+            error?: string;
+          };
+          if (data.post) setActivePost(data.post);
+          if (!res.ok) throw new Error(data.error || "Publish failed");
+
+          setVaultCounts((c) => ({ ...c, posted: c.posted + 1 }));
+          void refreshCollections();
+          const summary = summarizeOutcomes(data.outcomes);
+          const anyFailed = data.outcomes?.some((o) => !o.ok);
+          toast({
+            title: anyFailed
+              ? "Published with partial warnings"
+              : "Published to Selected Platforms",
+            description: summary || `Post ID: ${targetId}`,
+            kind: anyFailed ? "info" : "success",
+          });
+        } catch (err) {
+          toast({
+            title: "Publish failed",
+            description: err instanceof Error ? err.message : "Error",
+            kind: "error",
+          });
+          throw err;
+        } finally {
+          setIsPublishing(false);
+        }
+      },
+    });
   };
 
   const handleVideoPlanChange = (patch: Partial<GeneratedPostDTO>) => {
@@ -522,48 +576,116 @@ function StudioWorkspaceInner() {
     platforms: PublishTargetPlatform[]
   ) => {
     if (!activePost) return;
-    setIsPublishing(true);
-    try {
-      const saved = await handleSaveEdits();
-      const targetId = saved?._id || activePost._id;
-      if (targetId.startsWith("temp-")) {
-        throw new Error(
-          "Save the post to MongoDB first before publishing the video."
-        );
-      }
-
-      const res = await apiFetch(`/api/vault/${targetId}/publish-video`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ videoUrl, platforms }),
-      });
-      const data = (await res.json()) as {
-        post?: GeneratedPostDTO;
-        outcomes?: PlatformPublishOutcome[];
-        error?: string;
-      };
-      if (data.post) setActivePost(data.post);
-      if (!res.ok) throw new Error(data.error || "Video publish failed");
-
-      setVaultCounts((c) => ({ ...c, posted: c.posted + 1 }));
-      const summary = summarizeOutcomes(data.outcomes);
-      const anyFailed = data.outcomes?.some((o) => !o.ok);
-      toast({
-        title: anyFailed
-          ? "Reel published with partial warnings"
-          : "9:16 MP4 Reel Published!",
-        description: summary || `Video published`,
-        kind: anyFailed ? "info" : "success",
-      });
-    } catch (err) {
-      toast({
-        title: "Video publish failed",
-        description: err instanceof Error ? err.message : "Error",
-        kind: "error",
-      });
-    } finally {
-      setIsPublishing(false);
+    if (platforms.length === 0) {
+      toast({ title: "Select at least one platform to publish", kind: "info" });
+      return;
     }
+    confirmPublish({
+      title: "Review & Confirm 9:16 Reel Publish",
+      description:
+        "Studio requires your confirmation before posting this 9:16 MP4 Reel live.",
+      platforms,
+      hookLine: activePost.hookLine,
+      youtubeTitle: activePost.youtubeTitle,
+      mediaLabel: "9:16 FFmpeg MP4 Reel",
+      onReviewPreview: () => setWorkspaceTab("preview"),
+      onConfirm: async () => {
+        setIsPublishing(true);
+        try {
+          const saved = await handleSaveEdits();
+          const targetId = saved?._id || activePost._id;
+          if (targetId.startsWith("temp-")) {
+            throw new Error(
+              "Save the post to MongoDB first before publishing the video."
+            );
+          }
+
+          const res = await apiFetch(`/api/vault/${targetId}/publish-video`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ videoUrl, platforms }),
+          });
+          const data = (await res.json()) as {
+            post?: GeneratedPostDTO;
+            outcomes?: PlatformPublishOutcome[];
+            error?: string;
+          };
+          if (data.post) setActivePost(data.post);
+          if (!res.ok) throw new Error(data.error || "Video publish failed");
+
+          setVaultCounts((c) => ({ ...c, posted: c.posted + 1 }));
+          void refreshCollections();
+          const summary = summarizeOutcomes(data.outcomes);
+          const anyFailed = data.outcomes?.some((o) => !o.ok);
+          toast({
+            title: anyFailed
+              ? "Reel published with partial warnings"
+              : "9:16 MP4 Reel Published!",
+            description: summary || `Video published`,
+            kind: anyFailed ? "info" : "success",
+          });
+        } catch (err) {
+          toast({
+            title: "Video publish failed",
+            description: err instanceof Error ? err.message : "Error",
+            kind: "error",
+          });
+          throw err;
+        } finally {
+          setIsPublishing(false);
+        }
+      },
+    });
+  };
+
+  const handleDeleteActivePost = async () => {
+    if (!activePost) return;
+    if (activePost._id.startsWith("temp-")) {
+      setActivePost(null);
+      return;
+    }
+    confirmDelete({
+      title: "Delete This Post?",
+      description:
+        "This permanently deletes the post and all associated generated scenes, Reel video, and database links.",
+      itemLabel: activePost.hookLine,
+      details: [
+        "Deletes post document from Content Vault (MongoDB)",
+        "Resets any linked Analyzed Source Post",
+        "Removes unreferenced generated images & MP4 Reel",
+      ],
+      confirmLabel: "Delete Permanently",
+      onConfirm: async () => {
+        setIsDeleting(true);
+        try {
+          const res = await apiFetch(`/api/vault/${activePost._id}`, {
+            method: "DELETE",
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || "Delete failed");
+
+          const wasReady = activePost.status === "ready";
+          const wasPosted = activePost.status === "posted";
+          setActivePost(null);
+          setVaultCounts((c) => ({
+            total: Math.max(0, c.total - 1),
+            ready: wasReady ? Math.max(0, c.ready - 1) : c.ready,
+            posted: wasPosted ? Math.max(0, c.posted - 1) : c.posted,
+          }));
+          void refreshCollections();
+          toast({ title: "Post deleted from database", kind: "info" });
+        } catch (err) {
+          toast({
+            title: "Delete failed",
+            description: err instanceof Error ? err.message : "Error",
+            kind: "error",
+          });
+          throw err;
+        } finally {
+          setIsDeleting(false);
+        }
+      },
+    });
   };
 
   const handleCopyFullPost = async () => {
@@ -609,6 +731,20 @@ function StudioWorkspaceInner() {
               hasVideo={Boolean(activePost.videoUrl)}
               compact
             />
+
+            <button
+              type="button"
+              disabled={isDeleting || isPublishing}
+              onClick={() => void handleDeleteActivePost()}
+              className="flex min-h-[44px] items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 text-xs font-semibold text-rose-400 shadow-sm transition hover:bg-rose-500/20 disabled:opacity-50"
+            >
+              {isDeleting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+              Delete
+            </button>
 
             <button
               type="button"
@@ -683,9 +819,8 @@ function StudioWorkspaceInner() {
         </Link>
       </div>
 
-      {/* Top-of-Dashboard Unified Progress Bar (Prompts -> 5× CF Images -> Audio -> FFmpeg MP4) */}
-      {isGenerating ||
-      (reelStatus.stage !== "idle" && reelStatus.stage !== "error") ? (
+      {/* Interactive n8n Workflow Pipeline (Prompts -> 5× CF Images -> Audio -> FFmpeg MP4 + Errors) */}
+      {isGenerating || reelStatus.stage !== "idle" ? (
         <GenerationProgress
           activeStep={
             reelStatus.stage === "done"
@@ -708,12 +843,33 @@ function StudioWorkspaceInner() {
           }
           includeImage={input.generateImage}
           includeVideo={Boolean(input.autoGenerateVideo && input.generateImage)}
+          isError={reelStatus.stage === "error"}
+          errorStep={pipelineErrorStep}
+          errorMessage={reelStatus.stage === "error" ? reelStatus.message : undefined}
+          warningMessage={pipelineWarning?.message}
+          warningStep={pipelineWarning?.step}
+          onRetry={() => void handleGenerate()}
+          onDismiss={() => {
+            setReelStatus({ stage: "idle", progress: 0, message: "" });
+            setPipelineErrorStep(null);
+            setPipelineWarning(null);
+          }}
         />
+      ) : null}
+
+      {activePost?.publishResults &&
+      Object.keys(activePost.publishResults).length > 0 ? (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Platform Publish Status
+          </p>
+          <PublishOutcomesList publishResults={activePost.publishResults} />
+        </div>
       ) : null}
 
       {/* 2-Column Desktop Studio Layout */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="min-w-0 space-y-4 lg:col-span-5">
+        <div className="min-w-0 space-y-4 lg:col-span-5 2xl:col-span-4">
           <StudioControls
             value={input}
             customKeywordsText={customKeywordsText}
@@ -728,7 +884,7 @@ function StudioWorkspaceInner() {
           />
         </div>
 
-        <div className="min-w-0 space-y-4 lg:col-span-7">
+        <div className="min-w-0 space-y-4 lg:col-span-7 2xl:col-span-8">
           {!activePost && !isGenerating ? (
             <div className="flex min-h-[380px] flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 p-6 text-center sm:p-8">
               <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/12 text-indigo-400">

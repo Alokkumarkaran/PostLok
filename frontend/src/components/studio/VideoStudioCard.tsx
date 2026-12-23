@@ -12,11 +12,15 @@ import {
   Mic,
   Send,
   Sparkles,
+  Square,
+  Trash2,
   Volume2,
   VolumeX,
   Wand2,
 } from "lucide-react";
 import {
+  AUDIO_MOOD_OPTIONS,
+  CAPTION_ACCENT_PRESETS,
   CAPTION_STYLES,
   VIDEO_MOTION_STYLES,
   type CaptionStyle,
@@ -24,6 +28,11 @@ import {
   type VideoMotionStyle,
 } from "@shared/constants";
 import { PlatformPublishSelector } from "@frontend/components/shared/PlatformPublishSelector";
+import { PublishOutcomesList } from "@frontend/components/shared/PublishOutcomesList";
+import {
+  startMicRecording,
+  type MicRecorderHandle,
+} from "@frontend/lib/browserAudio";
 import type { GeneratedPostDTO, VideoSceneDTO } from "@shared/types";
 import { apiFetch, mediaUrl } from "@frontend/lib/apiClient";
 
@@ -102,12 +111,18 @@ export function VideoStudioCard({
   const [selectedSceneIdx, setSelectedSceneIdx] = useState(0);
   const [videoPrompt, setVideoPrompt] = useState<string>(post.videoPrompt || "");
   const [accentColor, setAccentColor] = useState<string>(
-    post.videoAccentColor || "#f59e0b"
+    post.videoAccentColor || "#fbbf24"
+  );
+  const [audioMood, setAudioMood] = useState<string>(
+    post.audioMood || "Warm Storytelling"
   );
   const [renderedVideoUrl, setRenderedVideoUrl] = useState<string>(
     post.videoUrl || ""
   );
   const [isPreviewMuted, setIsPreviewMuted] = useState(true);
+  const [isRecordingMic, setIsRecordingMic] = useState(false);
+  const [customVoiceoverDataUrl, setCustomVoiceoverDataUrl] = useState<string>("");
+  const recorderHandleRef = useRef<MicRecorderHandle | null>(null);
 
   const [isGeneratingScenes, setIsGeneratingScenes] = useState(false);
   const [isRefreshingPlan, setIsRefreshingPlan] = useState(false);
@@ -127,7 +142,8 @@ export function VideoStudioCard({
     setHookOverlay(post.videoHookOverlay || post.hookLine.slice(0, 55));
     setScenes(buildFallbackScenes(post));
     setVideoPrompt(post.videoPrompt || "");
-    setAccentColor(post.videoAccentColor || "#f59e0b");
+    setAccentColor(post.videoAccentColor || "#fbbf24");
+    setAudioMood(post.audioMood || "Warm Storytelling");
     if (post.videoUrl) {
       setRenderedVideoUrl(post.videoUrl);
     } else if (isDifferentPost) {
@@ -137,8 +153,41 @@ export function VideoStudioCard({
     if (isDifferentPost) {
       setSelectedSceneIdx(0);
       setRenderError("");
+      setCustomVoiceoverDataUrl("");
     }
   }, [post]);
+
+  const handleToggleMicRecording = async () => {
+    if (isRecordingMic) {
+      recorderHandleRef.current?.stop();
+      setIsRecordingMic(false);
+      return;
+    }
+
+    const handle = await startMicRecording({
+      onComplete: (dataUrl) => {
+        setIsRecordingMic(false);
+        setCustomVoiceoverDataUrl(dataUrl);
+        onNotify?.({
+          title: "Your voice recording is ready!",
+          description: "Click Render 9:16 MP4 Reel to mix your real voice.",
+          kind: "success",
+        });
+      },
+      onError: (msg) => {
+        setIsRecordingMic(false);
+        onNotify?.({
+          title: "Microphone permission denied",
+          description: msg,
+          kind: "error",
+        });
+      },
+    });
+    if (handle) {
+      recorderHandleRef.current = handle;
+      setIsRecordingMic(true);
+    }
+  };
 
   const readySceneImages = useMemo(
     () => scenes.filter((s) => Boolean(s.imageUrl)),
@@ -180,6 +229,8 @@ export function VideoStudioCard({
           captionStyle,
           accentColor,
           videoPrompt,
+          audioMood,
+          ...(customVoiceoverDataUrl ? { customVoiceoverDataUrl } : {}),
         }),
       });
       const data = await res.json();
@@ -523,7 +574,7 @@ export function VideoStudioCard({
           <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/35 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Auto-Publish Targets (FB · IG · YouTube Shorts)
+                Publish Targets (Review &amp; Confirm Before Posting)
               </span>
               <PlatformPublishSelector
                 selected={activePlatforms}
@@ -560,6 +611,10 @@ export function VideoStudioCard({
                 </button>
               ) : null}
             </div>
+
+            {post.publishResults && Object.keys(post.publishResults).length > 0 ? (
+              <PublishOutcomesList publishResults={post.publishResults} compact />
+            ) : null}
           </div>
         </div>
       ) : (
@@ -760,6 +815,136 @@ export function VideoStudioCard({
             onChange={(e) => setVideoPrompt(e.target.value)}
             className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs text-[var(--text-primary)] outline-none"
           />
+        </div>
+      </div>
+
+      {/* Top-of-Video Opening Hook Title (Shown First 2.8s at Top) */}
+      <div>
+        <div className="mb-1 flex items-center justify-between">
+          <label className="text-[11px] font-medium text-[var(--text-muted)]">
+            Opening Top-of-Video Hook Banner (First 0–2.8s · Big Centered Title)
+          </label>
+          <span className="text-[10px] text-[var(--text-muted)]">
+            3–6 punchy words
+          </span>
+        </div>
+        <input
+          type="text"
+          value={hookOverlay}
+          onChange={(e) => {
+            setHookOverlay(e.target.value);
+            onVideoPlanChange?.({ videoHookOverlay: e.target.value });
+          }}
+          placeholder="e.g. 90% लोग यह गलती करते हैं"
+          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs font-medium text-[var(--text-primary)] outline-none focus:border-indigo-500"
+        />
+      </div>
+
+      {/* Caption Pill Highlight Color & Music Bed Mood */}
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div>
+          <label className="mb-1 block text-[11px] text-[var(--text-muted)]">
+            Caption Pill Highlight Color
+          </label>
+          <div className="flex min-h-[42px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3">
+            {CAPTION_ACCENT_PRESETS.map((preset) => (
+              <button
+                key={preset.hex}
+                type="button"
+                title={preset.label}
+                onClick={() => setAccentColor(preset.hex)}
+                className={`h-5 w-5 rounded-full border-2 transition ${
+                  accentColor.toLowerCase() === preset.hex.toLowerCase()
+                    ? "scale-110 border-white ring-2 ring-indigo-500"
+                    : "border-transparent opacity-80 hover:opacity-100"
+                }`}
+                style={{ backgroundColor: preset.hex }}
+              />
+            ))}
+            <input
+              type="color"
+              value={accentColor}
+              onChange={(e) => setAccentColor(e.target.value)}
+              className="ml-auto h-6 w-6 cursor-pointer rounded border-0 bg-transparent p-0"
+              title="Custom hex accent"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-[11px] text-[var(--text-muted)]">
+            Background Music Mood (Auto-Ducked)
+          </label>
+          <select
+            value={audioMood}
+            onChange={(e) => setAudioMood(e.target.value)}
+            className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs text-[var(--text-primary)] outline-none"
+          >
+            {AUDIO_MOOD_OPTIONS.map((mood) => (
+              <option key={mood} value={mood}>
+                {mood}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Optional Real Human Voiceover Mic Recorder (100% Free Original Brand Voice) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3 text-xs">
+        <div className="min-w-0">
+          <p className="font-semibold text-[var(--text-primary)]">
+            {customVoiceoverDataUrl
+              ? "Using Your Recorded Real Voiceover"
+              : "Voiceover Source: Studio-Mastered Brand Voice"}
+          </p>
+          <p className="text-[11px] text-[var(--text-muted)]">
+            {customVoiceoverDataUrl
+              ? "Your real mic recording will be studio-EQ'd & mixed with ducked background music."
+              : "Record your own real voice anytime for 100% authentic human branding."}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {customVoiceoverDataUrl ? (
+            <>
+              <audio
+                controls
+                src={customVoiceoverDataUrl}
+                className="h-8 max-w-[180px]"
+              />
+              <button
+                type="button"
+                onClick={() => setCustomVoiceoverDataUrl("")}
+                title="Remove custom recording & use AI Brand Voice"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </>
+          ) : null}
+
+          <button
+            type="button"
+            disabled={isRendering || isGeneratingScenes}
+            onClick={() => void handleToggleMicRecording()}
+            className={`flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+              isRecordingMic
+                ? "animate-pulse border-rose-500 bg-rose-600 text-white"
+                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-indigo-500/40"
+            }`}
+          >
+            {isRecordingMic ? (
+              <>
+                <Square className="h-3 w-3 fill-current" />
+                Stop Recording
+              </>
+            ) : (
+              <>
+                <Mic className="h-3.5 w-3.5 text-rose-400" />
+                {customVoiceoverDataUrl ? "Re-record Mic" : "Record My Voice"}
+              </>
+            )}
+          </button>
         </div>
       </div>
 

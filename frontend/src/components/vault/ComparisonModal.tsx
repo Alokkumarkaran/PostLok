@@ -11,6 +11,7 @@ import {
   Eye,
   Loader2,
   Send,
+  Trash2,
   X,
 } from "lucide-react";
 import { PlatformPublishSelector } from "@frontend/components/shared/PlatformPublishSelector";
@@ -27,15 +28,18 @@ interface ComparisonModalProps {
     scheduledFor?: string,
     platforms?: PublishTargetPlatform[]
   ) => Promise<void>;
+  onDelete?: (id: string) => Promise<void>;
 }
 
 export function ComparisonModal({
   post,
   onClose,
   onPublish,
+  onDelete,
 }: ComparisonModalProps) {
   const [scheduleInput, setScheduleInput] = useState("");
   const [publishing, setPublishing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showPlatformPreview, setShowPlatformPreview] = useState(true);
   const [selectedPlatforms, setSelectedPlatforms] = useState<
@@ -70,6 +74,16 @@ export function ComparisonModal({
       await onPublish(post._id, scheduled, selectedPlatforms);
     } finally {
       setPublishing(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!onDelete) return;
+    setDeleting(true);
+    try {
+      await onDelete(post._id);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -250,6 +264,22 @@ export function ComparisonModal({
               Open in Studio
               <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
+
+            {onDelete ? (
+              <button
+                type="button"
+                disabled={deleting || publishing}
+                onClick={() => void handleDelete()}
+                className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 text-xs font-semibold text-rose-400 transition hover:bg-rose-500/20 disabled:opacity-50"
+              >
+                {deleting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                Delete
+              </button>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

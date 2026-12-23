@@ -169,7 +169,7 @@ export default function SettingsPage() {
       ) : null}
 
       {loading && !health ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {[1, 2, 3, 4].map((i) => (
             <div
               key={i}
@@ -212,7 +212,7 @@ export default function SettingsPage() {
             );
           })()}
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {/* MongoDB Atlas */}
           <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
             <div className="flex items-center justify-between">

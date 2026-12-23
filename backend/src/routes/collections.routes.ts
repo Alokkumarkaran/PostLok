@@ -20,6 +20,10 @@ import {
   slugifyCollectionName,
   verifyCollectionPlatforms,
 } from "../services/collectionService";
+import {
+  cleanupUnreferencedGeneratedAssets,
+  extractGeneratedAssetPaths,
+} from "../services/cleanupService";
 import { normalizePublishPlatforms } from "../services/multiPlatformPublisher";
 import type {
   ContentLanguage,
@@ -27,6 +31,14 @@ import type {
   SocialPlatform,
 } from "../shared/constants";
 import { asyncHandler } from "../utils/apiHelpers";
+import { CREDENTIAL_AADS, encryptSecret } from "../utils/secretCrypto";
+import {
+  decryptCredentialsEnvelope,
+  getTransportPublicKeyInfo,
+  TransportKeyMismatchError,
+  type DecryptedCredentialsBundle,
+  type EncryptedCredentialsEnvelope,
+} from "../utils/transportCrypto";
 
 export const collectionsRouter = Router();
 
@@ -39,6 +51,7 @@ interface CollectionWriteBody {
   defaultPlatform?: SocialPlatform;
   publishPlatforms?: PublishTargetPlatform[];
   useEnvFallback?: boolean;
+  encryptedCredentialsEnvelope?: EncryptedCredentialsEnvelope;
   facebook?: {
     pageId?: string;
     pageAccessToken?: string;
@@ -60,6 +73,28 @@ interface CollectionWriteBody {
   };
 }
 
+function unwrapCredentialBundle(body: CollectionWriteBody): DecryptedCredentialsBundle {
+  if (body.encryptedCredentialsEnvelope) {
+    return decryptCredentialsEnvelope(body.encryptedCredentialsEnvelope);
+  }
+  const hasRawSecrets = Boolean(
+    body.facebook?.pageAccessToken?.trim() ||
+      body.instagram?.accessToken?.trim() ||
+      body.youtube?.clientSecret?.trim() ||
+      body.youtube?.refreshToken?.trim()
+  );
+  if (hasRawSecrets && process.env.ALLOW_PLAINTEXT_CREDENTIALS !== "1") {
+    throw new Error(
+      "Plaintext tokens/secrets are rejected. Submit credentials inside encryptedCredentialsEnvelope."
+    );
+  }
+  return {
+    facebook: body.facebook,
+    instagram: body.instagram,
+    youtube: body.youtube,
+  };
+}
+
 async function generateUniqueSlug(name: string, excludeId?: string): Promise<string> {
   const base = slugifyCollectionName(name);
   let candidate = base;
@@ -76,6 +111,14 @@ async function generateUniqueSlug(name: string, excludeId?: string): Promise<str
     counter += 1;
   }
 }
+
+collectionsRouter.get(
+  "/transport-key",
+  asyncHandler(async (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    return res.json(getTransportPublicKeyInfo());
+  })
+);
 
 collectionsRouter.get(
   "/",
@@ -128,6 +171,24 @@ collectionsRouter.post(
       return res.status(400).json({ error: "Collection name is required." });
     }
 
+    let credsBundle: DecryptedCredentialsBundle;
+    try {
+      credsBundle = unwrapCredentialBundle(body);
+    } catch (err) {
+      if (err instanceof TransportKeyMismatchError) {
+        return res.status(409).json({
+          error: err.message,
+          code: "TRANSPORT_KEY_EXPIRED",
+        });
+      }
+      return res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : "Could not decrypt encrypted credentials envelope.",
+      });
+    }
+
     const slug = await generateUniqueSlug(name);
     const existingCount = await AccountCollection.countDocuments({});
     const isFirst = existingCount === 0;
@@ -148,23 +209,41 @@ collectionsRouter.post(
       defaultPlatform: body.defaultPlatform || "facebook",
       publishPlatforms: normalizePublishPlatforms(body.publishPlatforms, ["facebook"]),
       facebook: {
-        pageId: body.facebook?.pageId?.trim() || "",
-        pageAccessToken: body.facebook?.pageAccessToken?.trim() || "",
+        pageId: encryptSecret(credsBundle.facebook?.pageId, CREDENTIAL_AADS.fbPageId),
+        pageAccessToken: encryptSecret(
+          credsBundle.facebook?.pageAccessToken,
+          CREDENTIAL_AADS.fbToken
+        ),
       },
       instagram: {
-        accountId: body.instagram?.accountId?.trim() || "",
-        accessToken: body.instagram?.accessToken?.trim() || "",
+        accountId: encryptSecret(
+          credsBundle.instagram?.accountId,
+          CREDENTIAL_AADS.igAccountId
+        ),
+        accessToken: encryptSecret(
+          credsBundle.instagram?.accessToken,
+          CREDENTIAL_AADS.igToken
+        ),
       },
       youtube: {
-        clientId: body.youtube?.clientId?.trim() || "",
-        clientSecret: body.youtube?.clientSecret?.trim() || "",
-        refreshToken: body.youtube?.refreshToken?.trim() || "",
+        clientId: encryptSecret(
+          credsBundle.youtube?.clientId,
+          CREDENTIAL_AADS.ytClientId
+        ),
+        clientSecret: encryptSecret(
+          credsBundle.youtube?.clientSecret,
+          CREDENTIAL_AADS.ytClientSecret
+        ),
+        refreshToken: encryptSecret(
+          credsBundle.youtube?.refreshToken,
+          CREDENTIAL_AADS.ytRefreshToken
+        ),
         privacyStatus:
-          body.youtube?.privacyStatus === "private" ||
-          body.youtube?.privacyStatus === "unlisted"
-            ? body.youtube.privacyStatus
+          credsBundle.youtube?.privacyStatus === "private" ||
+          credsBundle.youtube?.privacyStatus === "unlisted"
+            ? credsBundle.youtube.privacyStatus
             : "public",
-        categoryId: body.youtube?.categoryId?.trim() || "22",
+        categoryId: credsBundle.youtube?.categoryId?.trim() || "22",
       },
     });
 
@@ -210,6 +289,23 @@ collectionsRouter.patch(
     }
 
     const body = (req.body || {}) as CollectionWriteBody;
+    let credsBundle: DecryptedCredentialsBundle;
+    try {
+      credsBundle = unwrapCredentialBundle(body);
+    } catch (err) {
+      if (err instanceof TransportKeyMismatchError) {
+        return res.status(409).json({
+          error: err.message,
+          code: "TRANSPORT_KEY_EXPIRED",
+        });
+      }
+      return res.status(400).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : "Could not decrypt encrypted credentials envelope.",
+      });
+    }
 
     if (typeof body.name === "string" && body.name.trim()) {
       existing.name = body.name.trim();
@@ -239,65 +335,126 @@ collectionsRouter.patch(
       existing.useEnvFallback = body.useEnvFallback;
     }
 
-    if (body.facebook) {
-      if (typeof body.facebook.pageId === "string") {
-        existing.facebook.pageId = body.facebook.pageId.trim();
+    // Ensure any pre-existing plaintext fields are also encrypted at rest cleanly
+    if (existing.facebook.pageId) {
+      existing.facebook.pageId = encryptSecret(existing.facebook.pageId, CREDENTIAL_AADS.fbPageId);
+    }
+    if (existing.facebook.pageAccessToken) {
+      existing.facebook.pageAccessToken = encryptSecret(
+        existing.facebook.pageAccessToken,
+        CREDENTIAL_AADS.fbToken
+      );
+    }
+    if (credsBundle.facebook) {
+      if (typeof credsBundle.facebook.pageId === "string") {
+        existing.facebook.pageId = encryptSecret(
+          credsBundle.facebook.pageId,
+          CREDENTIAL_AADS.fbPageId
+        );
       }
-      if (body.facebook.clearToken) {
+      if (credsBundle.facebook.clearToken) {
         existing.facebook.pageAccessToken = "";
       } else if (
-        typeof body.facebook.pageAccessToken === "string" &&
-        body.facebook.pageAccessToken.trim()
+        typeof credsBundle.facebook.pageAccessToken === "string" &&
+        credsBundle.facebook.pageAccessToken.trim()
       ) {
-        existing.facebook.pageAccessToken = body.facebook.pageAccessToken.trim();
+        existing.facebook.pageAccessToken = encryptSecret(
+          credsBundle.facebook.pageAccessToken,
+          CREDENTIAL_AADS.fbToken
+        );
       }
       existing.markModified("facebook");
     }
 
-    if (body.instagram) {
-      if (typeof body.instagram.accountId === "string") {
-        existing.instagram.accountId = body.instagram.accountId.trim();
+    if (existing.instagram.accountId) {
+      existing.instagram.accountId = encryptSecret(
+        existing.instagram.accountId,
+        CREDENTIAL_AADS.igAccountId
+      );
+    }
+    if (existing.instagram.accessToken) {
+      existing.instagram.accessToken = encryptSecret(
+        existing.instagram.accessToken,
+        CREDENTIAL_AADS.igToken
+      );
+    }
+    if (credsBundle.instagram) {
+      if (typeof credsBundle.instagram.accountId === "string") {
+        existing.instagram.accountId = encryptSecret(
+          credsBundle.instagram.accountId,
+          CREDENTIAL_AADS.igAccountId
+        );
       }
-      if (body.instagram.clearToken) {
+      if (credsBundle.instagram.clearToken) {
         existing.instagram.accessToken = "";
       } else if (
-        typeof body.instagram.accessToken === "string" &&
-        body.instagram.accessToken.trim()
+        typeof credsBundle.instagram.accessToken === "string" &&
+        credsBundle.instagram.accessToken.trim()
       ) {
-        existing.instagram.accessToken = body.instagram.accessToken.trim();
+        existing.instagram.accessToken = encryptSecret(
+          credsBundle.instagram.accessToken,
+          CREDENTIAL_AADS.igToken
+        );
       }
       existing.markModified("instagram");
     }
 
-    if (body.youtube) {
-      if (typeof body.youtube.clientId === "string") {
-        existing.youtube.clientId = body.youtube.clientId.trim();
+    if (existing.youtube.clientId) {
+      existing.youtube.clientId = encryptSecret(
+        existing.youtube.clientId,
+        CREDENTIAL_AADS.ytClientId
+      );
+    }
+    if (existing.youtube.clientSecret) {
+      existing.youtube.clientSecret = encryptSecret(
+        existing.youtube.clientSecret,
+        CREDENTIAL_AADS.ytClientSecret
+      );
+    }
+    if (existing.youtube.refreshToken) {
+      existing.youtube.refreshToken = encryptSecret(
+        existing.youtube.refreshToken,
+        CREDENTIAL_AADS.ytRefreshToken
+      );
+    }
+    if (credsBundle.youtube) {
+      if (typeof credsBundle.youtube.clientId === "string" && credsBundle.youtube.clientId.trim()) {
+        existing.youtube.clientId = encryptSecret(
+          credsBundle.youtube.clientId,
+          CREDENTIAL_AADS.ytClientId
+        );
       }
-      if (body.youtube.clearClientSecret) {
+      if (credsBundle.youtube.clearClientSecret) {
         existing.youtube.clientSecret = "";
       } else if (
-        typeof body.youtube.clientSecret === "string" &&
-        body.youtube.clientSecret.trim()
+        typeof credsBundle.youtube.clientSecret === "string" &&
+        credsBundle.youtube.clientSecret.trim()
       ) {
-        existing.youtube.clientSecret = body.youtube.clientSecret.trim();
+        existing.youtube.clientSecret = encryptSecret(
+          credsBundle.youtube.clientSecret,
+          CREDENTIAL_AADS.ytClientSecret
+        );
       }
-      if (body.youtube.clearRefreshToken) {
+      if (credsBundle.youtube.clearRefreshToken) {
         existing.youtube.refreshToken = "";
       } else if (
-        typeof body.youtube.refreshToken === "string" &&
-        body.youtube.refreshToken.trim()
+        typeof credsBundle.youtube.refreshToken === "string" &&
+        credsBundle.youtube.refreshToken.trim()
       ) {
-        existing.youtube.refreshToken = body.youtube.refreshToken.trim();
+        existing.youtube.refreshToken = encryptSecret(
+          credsBundle.youtube.refreshToken,
+          CREDENTIAL_AADS.ytRefreshToken
+        );
       }
       if (
-        body.youtube.privacyStatus === "public" ||
-        body.youtube.privacyStatus === "unlisted" ||
-        body.youtube.privacyStatus === "private"
+        credsBundle.youtube.privacyStatus === "public" ||
+        credsBundle.youtube.privacyStatus === "unlisted" ||
+        credsBundle.youtube.privacyStatus === "private"
       ) {
-        existing.youtube.privacyStatus = body.youtube.privacyStatus;
+        existing.youtube.privacyStatus = credsBundle.youtube.privacyStatus;
       }
-      if (typeof body.youtube.categoryId === "string" && body.youtube.categoryId.trim()) {
-        existing.youtube.categoryId = body.youtube.categoryId.trim();
+      if (typeof credsBundle.youtube.categoryId === "string" && credsBundle.youtube.categoryId.trim()) {
+        existing.youtube.categoryId = credsBundle.youtube.categoryId.trim();
       }
       existing.markModified("youtube");
     }
@@ -348,6 +505,11 @@ collectionsRouter.delete(
       return res.status(404).json({ error: "Account collection not found." });
     }
 
+    const colPosts = await GeneratedPost.find({ collectionId: id })
+      .select("imageUrl videoUrl videoScenes.imageUrl")
+      .lean();
+    const assetPaths = extractGeneratedAssetPaths(colPosts);
+
     // Delete all strictly scoped child records for this collection
     await Promise.all([
       GeneratedPost.deleteMany({ collectionId: id }),
@@ -355,8 +517,12 @@ collectionsRouter.delete(
       AnalyzedSourcePost.deleteMany({ collectionId: id }),
       BrandVoice.deleteMany({ collectionId: id }),
       AgentRunLog.deleteMany({ collectionId: id }),
-      AutomationConfig.deleteMany({ collectionId: id }),
+      AutomationConfig.deleteMany({
+        $or: [{ collectionId: id }, { key: `col:${id}` }],
+      }),
     ]);
+
+    await cleanupUnreferencedGeneratedAssets(assetPaths);
 
     // If the default collection was deleted, promote the oldest remaining one
     if (deleted.isDefault) {

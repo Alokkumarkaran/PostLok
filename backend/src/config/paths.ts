@@ -20,6 +20,10 @@ export function getBackendPublicDir(): string {
   return path.join(resolveBackendRoot(), "public");
 }
 
+export function getBackendAssetsDir(): string {
+  return path.join(resolveBackendRoot(), "assets");
+}
+
 export function getGeneratedDir(): string {
   return path.join(getBackendPublicDir(), "generated");
 }

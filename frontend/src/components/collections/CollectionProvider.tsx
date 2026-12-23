@@ -16,6 +16,10 @@ import {
   setActiveCollectionId,
   subscribeCollectionNotFound,
 } from "@frontend/lib/apiClient";
+import {
+  clearCachedTransportKey,
+  encryptCredentialsForTransport,
+} from "@frontend/lib/credentialEnvelope";
 import type {
   ContentLanguage,
   PublishTargetPlatform,
@@ -193,27 +197,66 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
     [collections, activeId, toast]
   );
 
+  const sendEncryptedCollectionMutation = useCallback(
+    async (
+      url: string,
+      method: "POST" | "PATCH",
+      payload: CollectionUpsertPayload
+    ): Promise<AccountCollectionDTO> => {
+      const { facebook, instagram, youtube, ...profileFields } = payload;
+      const credBundle = { facebook, instagram, youtube };
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const envelope = await encryptCredentialsForTransport(
+          credBundle,
+          attempt > 0
+        );
+        const res = await apiFetch(url, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...profileFields,
+            encryptedCredentialsEnvelope: envelope,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          collection?: AccountCollectionDTO;
+          error?: string;
+          code?: string;
+        };
+        if (res.status === 409 && data.code === "TRANSPORT_KEY_EXPIRED" && attempt === 0) {
+          clearCachedTransportKey();
+          continue;
+        }
+        if (!res.ok || !data.collection) {
+          throw new Error(
+            data.error ||
+              (method === "POST"
+                ? "Could not create account collection."
+                : "Could not update account collection.")
+          );
+        }
+        return data.collection;
+      }
+
+      throw new Error("Could not encrypt credentials after transport key refresh.");
+    },
+    []
+  );
+
   const createCollection = useCallback(
     async (payload: CollectionUpsertPayload): Promise<AccountCollectionDTO> => {
-      const res = await apiFetch("/api/collections", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        collection?: AccountCollectionDTO;
-        error?: string;
-      };
-      if (!res.ok || !data.collection) {
-        throw new Error(data.error || "Could not create account collection.");
-      }
-      const created = data.collection;
+      const created = await sendEncryptedCollectionMutation(
+        "/api/collections",
+        "POST",
+        payload
+      );
       setCollections((prev) => [...prev, created]);
       setActiveCollectionId(created._id);
       setActiveId(created._id);
       return created;
     },
-    []
+    [sendEncryptedCollectionMutation]
   );
 
   const updateCollection = useCallback(
@@ -221,23 +264,15 @@ export function CollectionProvider({ children }: { children: React.ReactNode }) 
       id: string,
       payload: CollectionUpsertPayload
     ): Promise<AccountCollectionDTO> => {
-      const res = await apiFetch(`/api/collections/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        collection?: AccountCollectionDTO;
-        error?: string;
-      };
-      if (!res.ok || !data.collection) {
-        throw new Error(data.error || "Could not update account collection.");
-      }
-      const updated = data.collection;
+      const updated = await sendEncryptedCollectionMutation(
+        `/api/collections/${id}`,
+        "PATCH",
+        payload
+      );
       setCollections((prev) => prev.map((c) => (c._id === id ? updated : c)));
       return updated;
     },
-    []
+    [sendEncryptedCollectionMutation]
   );
 
   const deleteCollection = useCallback(

@@ -1,5 +1,10 @@
 import mongoose, { Schema, type Document, type Model, type Types } from "mongoose";
-import type { ContentLanguage, SocialPlatform } from "../shared/constants";
+import type {
+  CaptionStyle,
+  ContentLanguage,
+  NarratorPitchPreset,
+  SocialPlatform,
+} from "../shared/constants";
 
 export interface IBrandVoice extends Document {
   collectionId?: Types.ObjectId | null;
@@ -10,6 +15,12 @@ export interface IBrandVoice extends Document {
   bannedWords: string[];
   defaultLanguage: ContentLanguage;
   defaultPlatform: SocialPlatform;
+  narratorVoice?: string;
+  narratorPitch?: NarratorPitchPreset;
+  voiceSampleDataUrl?: string;
+  voiceSampleName?: string;
+  captionStyle?: CaptionStyle;
+  captionAccentColor?: string;
   isDefault: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -38,6 +49,20 @@ const BrandVoiceSchema = new Schema<IBrandVoice>(
       enum: ["facebook", "instagram", "youtube", "linkedin", "x"],
       default: "facebook",
     },
+    narratorVoice: { type: String, default: "auto", trim: true },
+    narratorPitch: {
+      type: String,
+      enum: ["warm", "natural", "energetic"],
+      default: "warm",
+    },
+    voiceSampleDataUrl: { type: String, default: "" },
+    voiceSampleName: { type: String, default: "", trim: true },
+    captionStyle: {
+      type: String,
+      enum: ["typing", "pill", "clean"],
+      default: "typing",
+    },
+    captionAccentColor: { type: String, default: "#fbbf24", trim: true },
     isDefault: { type: Boolean, default: false, index: true },
   },
   { timestamps: true }

@@ -19,11 +19,13 @@ import {
 } from "../services/writingEngine";
 import {
   AI_MODELS,
+  MAX_VIDEO_SCENE_COUNT,
   type AspectRatio,
   type CaptionStyle,
   type ContentLanguage,
   type ImageModelId,
   type ImageStyle,
+  type NarratorPitchPreset,
   type SocialPlatform,
   type VideoMotionStyle,
 } from "../shared/constants";
@@ -39,6 +41,40 @@ import {
 } from "../utils/jobProgressStore";
 
 export const studioRouter = Router();
+
+async function resolveVoiceAudioOptions(
+  collectionId?: string,
+  brandVoiceId?: string | null
+): Promise<{
+  narratorVoice?: string;
+  narratorPitch?: NarratorPitchPreset;
+  voiceSampleDataUrl?: string;
+  captionStyle?: CaptionStyle;
+  captionAccentColor?: string;
+}> {
+  if (!isMongoConfigured()) return {};
+  try {
+    await connectToDatabase();
+    const scope = collectionId ? { collectionId } : {};
+    const voice = brandVoiceId
+      ? await BrandVoice.findOne({ _id: brandVoiceId, ...scope })
+          .select("narratorVoice narratorPitch voiceSampleDataUrl captionStyle captionAccentColor")
+          .lean()
+      : await BrandVoice.findOne({ ...scope, isDefault: true })
+          .select("narratorVoice narratorPitch voiceSampleDataUrl captionStyle captionAccentColor")
+          .lean();
+    if (!voice) return {};
+    return {
+      narratorVoice: voice.narratorVoice || "auto",
+      narratorPitch: voice.narratorPitch || "warm",
+      voiceSampleDataUrl: voice.voiceSampleDataUrl || undefined,
+      captionStyle: voice.captionStyle || undefined,
+      captionAccentColor: voice.captionAccentColor || undefined,
+    };
+  } catch {
+    return {};
+  }
+}
 
 studioRouter.get("/generate", (req, res) => {
   const jobId = typeof req.query.jobId === "string" ? req.query.jobId : "";
@@ -75,6 +111,25 @@ studioRouter.post(
 
 studioRouter.post("/generate", async (req: ScopedRequest, res) => {
   let activeJobId: string | undefined;
+  let currentStep = 0;
+  let currentProgress = 6;
+  const pushProgress = (
+    step: number,
+    progressPct: number,
+    message: string,
+    extra?: { done?: boolean; warning?: string; error?: string }
+  ) => {
+    currentStep = step;
+    currentProgress = progressPct;
+    setStudioJobProgress(activeJobId, {
+      step,
+      progressPct,
+      message,
+      done: extra?.done ?? false,
+      ...(extra?.warning ? { warning: extra.warning } : {}),
+      ...(extra?.error ? { error: extra.error } : {}),
+    });
+  };
   try {
     const collectionId = req.collectionId;
     const scope = collectionId ? { collectionId } : {};
@@ -105,12 +160,7 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
       | undefined;
 
     if (hasUrlMode && rawUrl) {
-      setStudioJobProgress(activeJobId, {
-        step: 0,
-        progressPct: 6,
-        message: "Extracting & analyzing post from your link (100% Free)...",
-        done: false,
-      });
+      pushProgress(0, 6, "Extracting & analyzing post from your link (100% Free)...");
       const extracted = await extractSinglePostFromUrl(rawUrl);
       const analysis = await analyzeRawPostWithGemini({
         platform: extracted.platform,
@@ -135,15 +185,19 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
     const imageModel = body.imageModel || AI_MODELS.imageDefault;
     const generateImage = body.generateImage ?? true;
 
-    setStudioJobProgress(activeJobId, {
-      step: 0,
-      progressPct: 10,
-      message: "Stage 1/5: Checking last 15 posts in MongoDB for uniqueness...",
-      done: false,
-    });
+    pushProgress(
+      0,
+      10,
+      "Stage 1/5: Checking last 15 posts in MongoDB for uniqueness..."
+    );
 
     let brandVoice: BrandVoiceContext | undefined;
     let resolvedVoiceId: string | null = null;
+    let narratorVoice: string | undefined;
+    let narratorPitch: NarratorPitchPreset | undefined;
+    let voiceSampleDataUrl: string | undefined;
+    let voiceCaptionStyle: CaptionStyle | undefined;
+    let voiceAccentColor: string | undefined;
     const mongoReady = isMongoConfigured();
 
     if (mongoReady) {
@@ -155,6 +209,11 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
         }).lean();
         if (found) {
           resolvedVoiceId = String(found._id);
+          narratorVoice = found.narratorVoice;
+          narratorPitch = found.narratorPitch;
+          voiceSampleDataUrl = found.voiceSampleDataUrl || undefined;
+          voiceCaptionStyle = found.captionStyle || undefined;
+          voiceAccentColor = found.captionAccentColor || undefined;
           brandVoice = {
             name: found.name,
             pageHandle: found.pageHandle,
@@ -170,6 +229,11 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
         }).lean();
         if (defaultVoice) {
           resolvedVoiceId = String(defaultVoice._id);
+          narratorVoice = defaultVoice.narratorVoice;
+          narratorPitch = defaultVoice.narratorPitch;
+          voiceSampleDataUrl = defaultVoice.voiceSampleDataUrl || undefined;
+          voiceCaptionStyle = defaultVoice.captionStyle || undefined;
+          voiceAccentColor = defaultVoice.captionAccentColor || undefined;
           brandVoice = {
             name: defaultVoice.name,
             pageHandle: defaultVoice.pageHandle,
@@ -181,13 +245,11 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
       }
     }
 
-    setStudioJobProgress(activeJobId, {
-      step: 1,
-      progressPct: 26,
-      message:
-        "Stage 2/5: Crafting copy, captions, audio narration & 5 image prompts...",
-      done: false,
-    });
+    pushProgress(
+      1,
+      26,
+      "Stage 2/5: Crafting copy, captions, audio narration & 5 image prompts..."
+    );
 
     const mergedKeywords = Array.from(
       new Set([
@@ -223,13 +285,12 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
     if (generateImage) {
       try {
         if (autoGenerateVideo) {
-          setStudioJobProgress(activeJobId, {
-            step: 2,
-            progressPct: 48,
-            message:
-              "Stage 3/5: Generating 5 distinct 9:16 Cloudflare FLUX scene visuals...",
-            done: false,
-          });
+          const totalSceneTarget = Math.max(1, generated.videoPlan.videoScenes.length);
+          pushProgress(
+            2,
+            48,
+            `Stage 3/5: Generating ${totalSceneTarget} distinct 9:16 Cloudflare FLUX scene visuals...`
+          );
 
           const storyboard = await generateStoryboardVisuals({
             scenes: generated.videoPlan.videoScenes,
@@ -237,6 +298,17 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
             aspectRatio: "9:16",
             model: imageModel,
             hookContext: generated.hookLine,
+            onSceneProgress: (doneCount, totalCount, sceneNumber, warn) => {
+              const scenePct = 48 + Math.round((doneCount / Math.max(1, totalCount)) * 18);
+              pushProgress(
+                2,
+                scenePct,
+                warn
+                  ? `Scene ${sceneNumber}/${totalCount} fallback (${warn.slice(0, 60)})`
+                  : `Stage 3/5: Scene ${doneCount}/${totalCount} visual ready (9:16 FLUX)`,
+                warn ? { warning: warn } : undefined
+              );
+            },
           });
           resolvedVideoScenes = storyboard.scenes;
           imageUrl =
@@ -246,12 +318,11 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
             imageWarning = storyboard.warnings[0];
           }
         } else {
-          setStudioJobProgress(activeJobId, {
-            step: 2,
-            progressPct: 58,
-            message: "Stage 3/3: Rendering feed visual via Cloudflare FLUX...",
-            done: false,
-          });
+          pushProgress(
+            2,
+            58,
+            "Stage 3/3: Rendering feed visual via Cloudflare FLUX..."
+          );
           const visual = await generateVisualForPost({
             imagePrompt: generated.imagePrompt,
             imageStyle,
@@ -272,12 +343,11 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
 
     if (generateImage && autoGenerateVideo && imageUrl) {
       try {
-        setStudioJobProgress(activeJobId, {
-          step: 3,
-          progressPct: 68,
-          message: `Stage 4/5: Synthesizing synced ${language} voiceover & preparing captions...`,
-          done: false,
-        });
+        pushProgress(
+          3,
+          68,
+          `Stage 4/5: Synthesizing synced ${language} voiceover & preparing captions...`
+        );
 
         const mp4Result = await renderReelMp4WithFfmpeg({
           scenes: resolvedVideoScenes,
@@ -285,14 +355,18 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
           language,
           hookOverlay: generated.videoPlan.videoHookOverlay,
           motionStyle: generated.videoPlan.videoMotionStyle,
-          accentColor: generated.videoPlan.videoAccentColor,
+          captionStyle: voiceCaptionStyle || "typing",
+          accentColor: voiceAccentColor || generated.videoPlan.videoAccentColor,
+          narratorVoice,
+          narratorPitch,
+          voiceSampleDataUrl,
+          audioMood: generated.videoPlan.audioMood,
           onProgress: (pct, msg) => {
-            setStudioJobProgress(activeJobId, {
-              step: pct < 20 ? 3 : 4,
-              progressPct: Math.min(99, 68 + Math.round(pct * 0.3)),
-              message: msg,
-              done: false,
-            });
+            pushProgress(
+              pct < 20 ? 3 : 4,
+              Math.min(99, 68 + Math.round(pct * 0.3)),
+              msg
+            );
           },
         });
         videoUrl = mp4Result.videoUrl;
@@ -301,18 +375,19 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
         videoWarning =
           vidErr instanceof Error
             ? vidErr.message
-            : "FFmpeg MP4 render skipped; 5 scenes still saved.";
+            : `FFmpeg MP4 render skipped; ${resolvedVideoScenes.length} scenes still saved.`;
       }
     }
 
-    setStudioJobProgress(activeJobId, {
-      step: 5,
-      progressPct: 100,
-      message: videoUrl
-        ? "Complete! Post, 5 Cloudflare visuals, audio & 9:16 MP4 Reel ready."
+    const combinedWarning = videoWarning || imageWarning || undefined;
+    pushProgress(
+      5,
+      100,
+      videoUrl
+        ? `Complete! Post, ${resolvedVideoScenes.length} Cloudflare visuals, audio & 9:16 MP4 Reel ready.`
         : "Complete! Post & visuals ready.",
-      done: true,
-    });
+      { done: true, warning: combinedWarning }
+    );
 
     if (mongoReady) {
       const saved = await GeneratedPost.create({
@@ -414,12 +489,13 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
       savedToDatabase: false,
     });
   } catch (err) {
+    const errMsg = err instanceof Error ? err.message : "Generation failed";
     setStudioJobProgress(activeJobId, {
-      step: 0,
-      progressPct: 0,
-      message: err instanceof Error ? err.message : "Generation failed",
+      step: currentStep,
+      progressPct: currentProgress,
+      message: errMsg,
       done: true,
-      error: err instanceof Error ? err.message : "Failed",
+      error: errMsg,
     });
     return sendApiError(res, err, "Failed to generate post");
   }
@@ -537,10 +613,12 @@ studioRouter.post(
 
 studioRouter.post(
   "/tts",
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (req: ScopedRequest, res) => {
     const body = (req.body || {}) as {
       scenes?: VideoSceneDTO[];
       language?: ContentLanguage;
+      brandVoiceId?: string;
+      audioMood?: string;
     };
 
     if (!Array.isArray(body.scenes) || body.scenes.length === 0) {
@@ -549,9 +627,14 @@ studioRouter.post(
       });
     }
 
+    const voiceOpts = await resolveVoiceAudioOptions(
+      req.collectionId,
+      body.brandVoiceId
+    );
     const { scenes, audioGeneratedCount } = await synthesizeStoryboardVoiceovers(
-      body.scenes.slice(0, 6),
-      body.language || "English"
+      body.scenes.slice(0, MAX_VIDEO_SCENE_COUNT),
+      body.language || "English",
+      { ...voiceOpts, audioMood: body.audioMood }
     );
 
     return res.json({ scenes, audioGeneratedCount });
@@ -626,6 +709,8 @@ studioRouter.post(
       captionStyle?: CaptionStyle;
       accentColor?: string;
       videoPrompt?: string;
+      audioMood?: string;
+      customVoiceoverDataUrl?: string;
     };
 
     const scenes = Array.isArray(body.scenes) ? body.scenes : [];
@@ -635,6 +720,7 @@ studioRouter.post(
       });
     }
 
+    const voiceOpts = await resolveVoiceAudioOptions(req.collectionId);
     const result = await renderReelMp4WithFfmpeg({
       postId: body.postId,
       scenes,
@@ -642,8 +728,13 @@ studioRouter.post(
       language: body.language || "English",
       hookOverlay: body.hookOverlay,
       motionStyle: body.motionStyle,
-      captionStyle: body.captionStyle,
-      accentColor: body.accentColor,
+      captionStyle: body.captionStyle || voiceOpts.captionStyle,
+      accentColor: body.accentColor || voiceOpts.captionAccentColor,
+      narratorVoice: voiceOpts.narratorVoice,
+      narratorPitch: voiceOpts.narratorPitch,
+      voiceSampleDataUrl: voiceOpts.voiceSampleDataUrl,
+      audioMood: body.audioMood,
+      customVoiceoverDataUrl: body.customVoiceoverDataUrl,
     });
 
     if (
@@ -739,6 +830,7 @@ studioRouter.post(
     let videoUrl = "";
     let videoDurationSec = resolvedPlan.videoDurationSec || 15;
     if (leadImageUrl) {
+      const voiceOpts = await resolveVoiceAudioOptions(req.collectionId);
       const mp4 = await renderReelMp4WithFfmpeg({
         postId: body.postId,
         scenes: resolvedPlan.videoScenes,
@@ -747,6 +839,9 @@ studioRouter.post(
         hookOverlay: resolvedPlan.videoHookOverlay,
         motionStyle: resolvedPlan.videoMotionStyle,
         accentColor: resolvedPlan.videoAccentColor,
+        narratorVoice: voiceOpts.narratorVoice,
+        narratorPitch: voiceOpts.narratorPitch,
+        audioMood: resolvedPlan.audioMood,
       });
       videoUrl = mp4.videoUrl;
       videoDurationSec = mp4.durationSec;

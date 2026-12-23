@@ -1,14 +1,67 @@
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
-import type { ContentLanguage } from "../shared/constants";
+import type { ContentLanguage, NarratorPitchPreset } from "../shared/constants";
 import type { VideoSceneDTO } from "../shared/types";
 
-function cleanSpokenText(raw: string): string {
-  return raw
+export interface VoiceSynthesisOptions {
+  narratorVoice?: string;
+  narratorPitch?: NarratorPitchPreset;
+  audioMood?: string;
+  voiceSampleDataUrl?: string;
+}
+
+export interface ContinuousNarrationSceneTiming {
+  sceneIndex: number;
+  startSec: number;
+  endSec: number;
+}
+
+export interface ContinuousNarrationResult {
+  audioBuffer: Buffer;
+  voiceUsed: string;
+  leadTrimSec: number;
+  totalAudioSec: number;
+  sceneTimings: ContinuousNarrationSceneTiming[];
+}
+
+function cleanSpokenText(raw: string, language?: ContentLanguage | string): string {
+  let cleaned = raw
     .replace(/https?:\/\/\S+/g, "")
     .replace(/#[a-zA-Z0-9_\u0900-\u097F]+/g, "")
     .replace(/[\u{1F300}-\u{1FAFF}]/gu, "")
+    .replace(/\.{3,}/g, ", ")
     .replace(/\s+/g, " ")
     .trim();
+
+  if (language === "Hindi" || language === "Hinglish") {
+    // Smooth awkward slash combos and insert crisp rhetorical breaths for human conviction
+    cleaned = cleaned
+      .replace(/\s*\/\s*/g, " या ")
+      .replace(/\b(सुनिए|देखिए|सोचिए|रुकिए|सीधी बात|असल में|सच तो यह है|लेकिन)\s+(?=\S)/g, "$1, ")
+      .replace(/,{2,}/g, ",");
+  }
+  return cleaned;
+}
+
+function escapeSsmlText(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+/**
+ * Adds ultra-tight natural micro-breaths (<break time="55ms"/>..95ms) so sentences
+ * flow like an engaging human creator without dragging or robotic gaps.
+ */
+function buildExpressiveSsmlBody(text: string): string {
+  const escaped = escapeSsmlText(text);
+  return escaped
+    .replace(/\s*[—–]\s*/g, '<break time="75ms"/> ')
+    .replace(/,\s+/g, ',<break time="55ms"/> ')
+    .replace(/;\s+/g, ';<break time="75ms"/> ')
+    .replace(/([.!?।])\s+(?=\S)/g, '$1<break time="95ms"/> ');
 }
 
 function splitIntoTtsChunks(text: string, maxLen = 165): string[] {
@@ -29,14 +82,188 @@ function splitIntoTtsChunks(text: string, maxLen = 165): string[] {
   return chunks;
 }
 
-function resolveNeuralVoiceCandidates(language: ContentLanguage | string): string[] {
+function detectContentVibe(
+  text: string,
+  audioMood?: string
+): "bold" | "upbeat" | "calm" | "warm" {
+  const combined = `${audioMood || ""} ${text}`.toLowerCase();
+  if (
+    /(authority|business|money|rule|discipline|truth|reality|leader|mistake|secret|warning|stop|पैसा|सच्चाई|असली|नियम|बिजनेस|करोड़|नुकसान|गलती|ख़तरनाक|अमीर|सफल|सीधी बात|सच|रुकिए|बंद करो)/.test(
+      combined
+    )
+  ) {
+    return "bold";
+  }
+  if (
+    /(upbeat|hack|viral|fast|energy|growth|win|तेज|आसान|धमाका|तुरंत|कमाल)/.test(
+      combined
+    )
+  ) {
+    return "upbeat";
+  }
+  if (
+    /(calm|focus|peace|mind|morning|habit|clarity|breathe|सुबह|शांति|फोकस|ध्यान|सुकून)/.test(
+      combined
+    )
+  ) {
+    return "calm";
+  }
+  return "warm";
+}
+
+function resolveNeuralVoiceCandidates(
+  language: ContentLanguage | string,
+  options?: VoiceSynthesisOptions,
+  textSample = ""
+): { voices: string[]; vibe: "bold" | "upbeat" | "calm" | "warm" } {
+  const vibe = detectContentVibe(textSample, options?.audioMood);
+
+  let defaults: string[];
   if (language === "Hindi") {
-    return ["hi-IN-MadhurNeural", "hi-IN-SwaraNeural"];
+    // Bold authority & energetic tips use commanding hi-IN-MadhurNeural; calm/warm personal stories lead with Swara
+    defaults =
+      vibe === "bold" || vibe === "upbeat"
+        ? ["hi-IN-MadhurNeural", "hi-IN-SwaraNeural"]
+        : ["hi-IN-SwaraNeural", "hi-IN-MadhurNeural"];
+  } else if (language === "Hinglish") {
+    defaults =
+      vibe === "upbeat" || vibe === "warm"
+        ? [
+          "en-US-AndrewMultilingualNeural",
+          "en-IN-NeerjaNeural",
+          "en-IN-PrabhatNeural",
+          "hi-IN-SwaraNeural",
+        ]
+        : [
+          "en-IN-PrabhatNeural",
+          "en-US-AndrewMultilingualNeural",
+          "en-IN-NeerjaNeural",
+        ];
+  } else {
+    defaults =
+      vibe === "calm"
+        ? [
+          "en-US-BrianMultilingualNeural",
+          "en-US-AndrewMultilingualNeural",
+          "en-US-AvaMultilingualNeural",
+        ]
+        : vibe === "upbeat"
+          ? [
+            "en-US-EmmaMultilingualNeural",
+            "en-US-AndrewMultilingualNeural",
+            "en-US-AvaMultilingualNeural",
+          ]
+          : [
+            "en-US-AndrewMultilingualNeural",
+            "en-US-AvaMultilingualNeural",
+            "en-US-EmmaMultilingualNeural",
+          ];
   }
-  if (language === "Hinglish") {
-    return ["en-IN-NeerjaNeural", "hi-IN-SwaraNeural"];
-  }
-  return ["en-US-AndrewMultilingualNeural", "en-US-AvaMultilingualNeural"];
+
+  const cleanPref = options?.narratorVoice?.trim();
+  const voices =
+    cleanPref && cleanPref !== "auto"
+      ? Array.from(new Set([cleanPref, ...defaults]))
+      : defaults;
+  return { voices, vibe };
+}
+
+function resolveProsodySettings(
+  language: ContentLanguage | string,
+  pitchPreset?: NarratorPitchPreset,
+  vibe: "bold" | "upbeat" | "calm" | "warm" = "warm"
+): { pitch: string; rate: string; volume: string } {
+  // Natural human chest resonance on bold Hindi without artificial lag or robot drag
+  const pitch =
+    pitchPreset === "energetic" || vibe === "upbeat"
+      ? "+2Hz"
+      : pitchPreset === "natural"
+        ? "+0Hz"
+        : language === "Hindi" && vibe === "bold"
+          ? "+0Hz"
+          : "+1Hz";
+
+  const baseRate =
+    pitchPreset === "energetic"
+      ? 14
+      : pitchPreset === "natural"
+        ? 11
+        : vibe === "upbeat"
+          ? 13
+          : vibe === "bold"
+            ? 11
+            : vibe === "calm"
+              ? 8
+              : 10;
+
+  return {
+    pitch,
+    rate: `+${baseRate}%`,
+    volume: "+4%",
+  };
+}
+
+function resolveBeatProsody(params: {
+  beatIdx: number;
+  totalBeats: number;
+  baseRateNum: number;
+  basePitchHz: number;
+}): { pitch: string; rate: string; volume: string } {
+  const { beatIdx, totalBeats, baseRateNum, basePitchHz } = params;
+  const isHook = beatIdx === 0;
+  const isFinal = beatIdx === totalBeats - 1;
+
+  // Dynamic beat-to-beat cadence: punchy hook -> conversational modulation -> grounded payoff
+  const rateDelta = isHook ? 3 : isFinal ? -1 : beatIdx % 2 === 1 ? 0 : 1;
+  const pitchDelta = isHook ? 2 : isFinal ? -1 : beatIdx % 2 === 1 ? -1 : 1;
+  const ratePct = Math.max(4, Math.min(20, baseRateNum + rateDelta));
+  const pitchHz = Math.max(-4, Math.min(6, basePitchHz + pitchDelta));
+  const volume = isHook ? "+6%" : isFinal ? "+5%" : "+3%";
+
+  return {
+    pitch: `${pitchHz >= 0 ? "+" : ""}${pitchHz}Hz`,
+    rate: `+${ratePct}%`,
+    volume,
+  };
+}
+
+function buildDynamicMultiBeatSsml(params: {
+  voice: string;
+  cleanedLines: string[];
+  language: ContentLanguage | string;
+  pitchPreset?: NarratorPitchPreset;
+  vibe: "bold" | "upbeat" | "calm" | "warm";
+}): string {
+  const voiceLangMatch = /\b[a-z]{2,}-[A-Z]{2}\b/.exec(params.voice);
+  const xmlLang = voiceLangMatch ? voiceLangMatch[0] : "hi-IN";
+  const baseProsody = resolveProsodySettings(
+    params.language,
+    params.pitchPreset,
+    params.vibe
+  );
+  const baseRateNum = Number(baseProsody.rate.replace(/[^\d-]/g, "")) || 10;
+  const basePitchHz = Number(baseProsody.pitch.replace(/[^\d-]/g, "")) || 0;
+
+  const activeLines = params.cleanedLines
+    .map((line, i) => ({
+      line: joinSceneLineForContinuousFlow(line, i === params.cleanedLines.length - 1),
+      origIdx: i,
+    }))
+    .filter((x) => Boolean(x.line));
+
+  const prosodyBlocks = activeLines.map((item, idx) => {
+    const bp = resolveBeatProsody({
+      beatIdx: idx,
+      totalBeats: activeLines.length,
+      baseRateNum,
+      basePitchHz,
+    });
+    const inner = buildExpressiveSsmlBody(item.line);
+    const gap = idx < activeLines.length - 1 ? '<break time="68ms"/>' : "";
+    return `<prosody pitch="${bp.pitch}" rate="${bp.rate}" volume="${bp.volume}">${inner}</prosody>${gap}`;
+  });
+
+  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${xmlLang}"><voice name="${params.voice}">${prosodyBlocks.join(" ")}</voice></speak>`;
 }
 
 function resolveTtsLangCode(language: ContentLanguage | string): string {
@@ -44,37 +271,108 @@ function resolveTtsLangCode(language: ContentLanguage | string): string {
   return "en";
 }
 
+/**
+ * Optional 100% free self-hosted voice-cloning adapter (e.g., local F5-TTS, IndicF5,
+ * XTTS-v2, or Kokoro server configured via LOCAL_TTS_URL).
+ */
+async function synthesizeWithLocalCloneServer(
+  text: string,
+  language: ContentLanguage | string,
+  options?: VoiceSynthesisOptions
+): Promise<string | undefined> {
+  const endpoint = process.env.LOCAL_TTS_URL?.trim();
+  if (!endpoint) return undefined;
+
+  let referenceAudioBase64: string | undefined;
+  let referenceAudioMime: string | undefined;
+  const sampleUrl = options?.voiceSampleDataUrl?.trim();
+  if (sampleUrl) {
+    const m = sampleUrl.match(/^data:([^;]+);base64,(.+)$/s);
+    if (m) {
+      referenceAudioMime = m[1];
+      referenceAudioBase64 = m[2];
+    }
+  }
+
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text,
+        language,
+        voice: options?.narratorVoice || "auto",
+        pitch: options?.narratorPitch || "warm",
+        audioMood: options?.audioMood || "Warm Storytelling",
+        ...(sampleUrl ? { referenceAudioDataUrl: sampleUrl } : {}),
+        ...(referenceAudioBase64 ? { referenceAudioBase64, referenceAudioMime } : {}),
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+
+    if (!res.ok) return undefined;
+    const ctype = (res.headers.get("content-type") || "").toLowerCase();
+
+    if (ctype.includes("application/json")) {
+      const json = (await res.json()) as {
+        audioDataUrl?: string;
+        audioBase64?: string;
+        mimeType?: string;
+      };
+      if (json.audioDataUrl) return json.audioDataUrl;
+      if (json.audioBase64) {
+        return `data:${json.mimeType || "audio/mpeg"};base64,${json.audioBase64}`;
+      }
+      return undefined;
+    }
+
+    const arr = await res.arrayBuffer();
+    if (!arr || arr.byteLength < 256) return undefined;
+    const mime = ctype.startsWith("audio/") ? ctype.split(";")[0] : "audio/wav";
+    return `data:${mime};base64,${Buffer.from(arr).toString("base64")}`;
+  } catch {
+    return undefined;
+  }
+}
+
 async function synthesizeWithEdgeNeural(
   text: string,
-  language: ContentLanguage | string
+  language: ContentLanguage | string,
+  options?: VoiceSynthesisOptions
 ): Promise<Buffer | undefined> {
-  const voices = resolveNeuralVoiceCandidates(language);
-  const rate = language === "Hindi" ? "+3%" : "+4%";
+  const { voices, vibe } = resolveNeuralVoiceCandidates(language, options, text);
+  const prosody = resolveProsodySettings(language, options?.narratorPitch, vibe);
+  const ssmlBody = buildExpressiveSsmlBody(text);
 
   for (const voice of voices) {
     const tts = new MsEdgeTTS();
     try {
       await Promise.race([
-        tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3),
+        tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error("Edge TTS metadata timeout")), 7000)
+          setTimeout(() => reject(new Error("Edge TTS metadata timeout")), 7500)
         ),
       ]);
 
-      const { audioStream } = tts.toStream(text, { rate });
-      const chunks: Buffer[] = [];
+      let streamResult: { audioStream: NodeJS.ReadableStream };
+      try {
+        streamResult = tts.toStream(ssmlBody, prosody);
+      } catch {
+        streamResult = tts.toStream(text, prosody);
+      }
 
+      const chunks: Buffer[] = [];
       const buffer = await new Promise<Buffer>((resolve, reject) => {
         const timer = setTimeout(
           () => reject(new Error("Edge TTS stream timeout")),
           12000
         );
-        audioStream.on("data", (chunk: Buffer) => chunks.push(chunk));
-        audioStream.on("end", () => {
+        streamResult.audioStream.on("data", (chunk: Buffer) => chunks.push(chunk));
+        streamResult.audioStream.on("end", () => {
           clearTimeout(timer);
           resolve(Buffer.concat(chunks));
         });
-        audioStream.on("error", (err: Error) => {
+        streamResult.audioStream.on("error", (err: Error) => {
           clearTimeout(timer);
           reject(err);
         });
@@ -130,18 +428,29 @@ async function synthesizeWithGoogleFallback(
 }
 
 /**
- * Synthesizes warm, natural human-sounding MP3 voiceover audio using
- * Microsoft Neural HD Voices (`hi-IN-MadhurNeural`, `en-US-AndrewMultilingualNeural`, etc.),
- * falling back cleanly to Google Translate TTS if unreachable.
+ * Synthesizes warm, natural human-cadence voiceover audio:
+ * 1) Optional self-hosted free voice-clone endpoint (`LOCAL_TTS_URL`)
+ * 2) Expressive SSML Microsoft Edge Neural 96kbps HD voices (`hi-IN-MadhurNeural`, etc.)
+ * 3) Google Translate TTS fallback
  */
 export async function synthesizeVoiceoverClip(
   text: string,
-  language: ContentLanguage | string
+  language: ContentLanguage | string,
+  options?: VoiceSynthesisOptions
 ): Promise<string | undefined> {
-  const cleaned = cleanSpokenText(text);
+  const cleaned = cleanSpokenText(text, language);
   if (!cleaned) return undefined;
 
-  const neuralBuffer = await synthesizeWithEdgeNeural(cleaned, language);
+  const localCloned = await synthesizeWithLocalCloneServer(
+    cleaned,
+    language,
+    options
+  );
+  if (localCloned) {
+    return localCloned;
+  }
+
+  const neuralBuffer = await synthesizeWithEdgeNeural(cleaned, language, options);
   if (neuralBuffer) {
     return `data:audio/mpeg;base64,${neuralBuffer.toString("base64")}`;
   }
@@ -154,12 +463,317 @@ export async function synthesizeVoiceoverClip(
   return undefined;
 }
 
+interface RawWordBoundaryItem {
+  Type?: string;
+  Data?: {
+    Offset?: number;
+    Duration?: number;
+  };
+}
+
+function joinSceneLineForContinuousFlow(line: string, isLast: boolean): string {
+  const clean = cleanSpokenText(line);
+  if (!clean) return "";
+  if (isLast) {
+    return /[.!?।]$/.test(clean) ? clean : `${clean}.`;
+  }
+  if (/[,—–;]$/.test(clean)) return clean;
+  if (/[.!?।]$/.test(clean)) return clean;
+  return `${clean},`;
+}
+
+async function consumeEdgeStreamToBuffer(
+  streamResult: {
+    audioStream: NodeJS.ReadableStream;
+    metadataStream: NodeJS.ReadableStream | null;
+  },
+  wordBoundaries: Array<{ startSec: number; endSec: number }>
+): Promise<Buffer> {
+  if (streamResult.metadataStream) {
+    streamResult.metadataStream.on("data", (chunk: Buffer) => {
+      try {
+        const parsed = JSON.parse(chunk.toString("utf8")) as {
+          Metadata?: RawWordBoundaryItem[];
+        };
+        for (const item of parsed.Metadata || []) {
+          if (
+            item.Type === "WordBoundary" &&
+            typeof item.Data?.Offset === "number"
+          ) {
+            const startSec = item.Data.Offset / 10_000_000;
+            const durSec = (item.Data.Duration || 0) / 10_000_000;
+            wordBoundaries.push({
+              startSec,
+              endSec: startSec + durSec,
+            });
+          }
+        }
+      } catch {
+        // ignore malformed metadata packet
+      }
+    });
+  }
+
+  return new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const timer = setTimeout(
+      () => reject(new Error("Edge TTS continuous stream timeout")),
+      16000
+    );
+    streamResult.audioStream.on("data", (chunk: Buffer) => chunks.push(chunk));
+    streamResult.audioStream.on("end", () => {
+      clearTimeout(timer);
+      resolve(Buffer.concat(chunks));
+    });
+    streamResult.audioStream.on("error", (err: Error) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
+/**
+ * Synthesizes ALL Reel scenes in ONE single continuous human-flow voiceover stream
+ * (auto-selecting confident brand voice + dynamic multi-beat SSML prosody + Edge WordBoundary timings)
+ * so there are zero choppy restarts, flat AI monotone, or sluggish gaps between scenes.
+ */
+export async function synthesizeContinuousStoryboardAudio(params: {
+  sceneLines: string[];
+  language: ContentLanguage | string;
+  options?: VoiceSynthesisOptions;
+  probeDurationSec: (mp3Buffer: Buffer) => Promise<number>;
+}): Promise<ContinuousNarrationResult | undefined> {
+  const cleanedLines = params.sceneLines.map((l) =>
+    cleanSpokenText(l, params.language)
+  );
+  const nonEmptyCount = cleanedLines.filter(Boolean).length;
+  if (nonEmptyCount === 0) return undefined;
+
+  const fullScript = cleanedLines
+    .map((line, i) => joinSceneLineForContinuousFlow(line, i === cleanedLines.length - 1))
+    .filter(Boolean)
+    .join(" ");
+  if (!fullScript) return undefined;
+
+  // If self-hosted voice clone URL is configured, use it continuously for the full script first
+  const endpoint = process.env.LOCAL_TTS_URL?.trim();
+  if (endpoint) {
+    const clonedDataUrl = await synthesizeWithLocalCloneServer(
+      fullScript,
+      params.language,
+      params.options
+    );
+    if (clonedDataUrl && clonedDataUrl.includes(",")) {
+      const audioBuffer = Buffer.from(clonedDataUrl.split(",")[1], "base64");
+      const totalSec = await params.probeDurationSec(audioBuffer);
+      if (totalSec > 0.3) {
+        const timings = computeProportionalSceneTimings(cleanedLines, totalSec);
+        return {
+          audioBuffer,
+          voiceUsed: "local-voice-clone",
+          leadTrimSec: 0,
+          totalAudioSec: totalSec,
+          sceneTimings: timings,
+        };
+      }
+    }
+  }
+
+  const { voices, vibe } = resolveNeuralVoiceCandidates(
+    params.language,
+    params.options,
+    fullScript
+  );
+  const prosody = resolveProsodySettings(
+    params.language,
+    params.options?.narratorPitch,
+    vibe
+  );
+  const ssmlBody = cleanedLines
+    .map((line, i) => {
+      if (!line) return "";
+      const joined = joinSceneLineForContinuousFlow(
+        line,
+        i === cleanedLines.length - 1
+      );
+      const inner = buildExpressiveSsmlBody(joined);
+      return i < cleanedLines.length - 1
+        ? `${inner}<break time="75ms"/>`
+        : inner;
+    })
+    .filter(Boolean)
+    .join(" ");
+
+  for (const voice of voices) {
+    const tts = new MsEdgeTTS();
+    try {
+      await Promise.race([
+        tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3, {
+          wordBoundaryEnabled: true,
+        }),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("Edge TTS metadata timeout")), 8000)
+        ),
+      ]);
+
+      let streamResult: {
+        audioStream: NodeJS.ReadableStream;
+        metadataStream: NodeJS.ReadableStream | null;
+      };
+      const wordBoundaries: Array<{ startSec: number; endSec: number }> = [];
+      let audioBuffer: Buffer = Buffer.alloc(0);
+
+      // Prefer dynamic beat-by-beat SSML modulation for expressive human conviction; safely fall back to single-envelope SSML
+      try {
+        const dynamicSsml = buildDynamicMultiBeatSsml({
+          voice,
+          cleanedLines,
+          language: params.language,
+          pitchPreset: params.options?.narratorPitch,
+          vibe,
+        });
+        streamResult = tts.rawToStream(dynamicSsml);
+        audioBuffer = await consumeEdgeStreamToBuffer(streamResult, wordBoundaries);
+      } catch {
+        wordBoundaries.length = 0;
+        try {
+          streamResult = tts.toStream(ssmlBody, prosody);
+        } catch {
+          streamResult = tts.toStream(fullScript, prosody);
+        }
+        audioBuffer = await consumeEdgeStreamToBuffer(streamResult, wordBoundaries);
+      }
+
+      if (audioBuffer.byteLength <= 512) {
+        wordBoundaries.length = 0;
+        streamResult = tts.toStream(ssmlBody, prosody);
+        audioBuffer = await consumeEdgeStreamToBuffer(streamResult, wordBoundaries);
+      }
+
+      if (audioBuffer.byteLength <= 512) continue;
+
+      const rawDur = await params.probeDurationSec(audioBuffer);
+      const lastBoundaryEnd =
+        wordBoundaries.length > 0
+          ? wordBoundaries[wordBoundaries.length - 1].endSec
+          : 0;
+      const totalRawSec = Math.max(rawDur, lastBoundaryEnd);
+      if (totalRawSec <= 0.3) continue;
+
+      const firstSpokenSec =
+        wordBoundaries.length > 0 ? wordBoundaries[0].startSec : 0;
+      const leadTrimSec =
+        firstSpokenSec > 0.045 ? Number((firstSpokenSec - 0.03).toFixed(3)) : 0;
+      const effectiveTotalSec = Math.max(
+        0.5,
+        Number((totalRawSec - leadTrimSec).toFixed(3))
+      );
+
+      const sceneWordCounts = cleanedLines.map(
+        (l) => l.split(/\s+/).filter(Boolean).length
+      );
+      const totalDeclaredWords = sceneWordCounts.reduce((s, n) => s + n, 0);
+
+      let sceneTimings: ContinuousNarrationSceneTiming[];
+      if (
+        wordBoundaries.length >= Math.max(3, Math.floor(totalDeclaredWords * 0.7))
+      ) {
+        let bCursor = 0;
+        sceneTimings = cleanedLines.map((line, i) => {
+          const shareWords = Math.round(
+            (sceneWordCounts[i] / Math.max(1, totalDeclaredWords)) *
+            wordBoundaries.length
+          );
+          const startIdx = Math.min(wordBoundaries.length - 1, bCursor);
+          const isLast = i === cleanedLines.length - 1;
+          const endIdx = isLast
+            ? wordBoundaries.length - 1
+            : Math.min(
+              wordBoundaries.length - 1,
+              Math.max(startIdx, bCursor + Math.max(1, shareWords) - 1)
+            );
+          bCursor = endIdx + 1;
+
+          const rawStart = i === 0 ? 0 : Math.max(0, wordBoundaries[startIdx].startSec - leadTrimSec);
+          const rawEnd = isLast
+            ? effectiveTotalSec
+            : Math.max(
+              rawStart + 0.4,
+              (wordBoundaries[Math.min(wordBoundaries.length - 1, endIdx + 1)]?.startSec ??
+                wordBoundaries[endIdx].endSec) - leadTrimSec
+            );
+
+          return {
+            sceneIndex: i,
+            startSec: Number(rawStart.toFixed(3)),
+            endSec: Number(rawEnd.toFixed(3)),
+          };
+        });
+      } else {
+        sceneTimings = computeProportionalSceneTimings(
+          cleanedLines,
+          effectiveTotalSec
+        );
+      }
+
+      // Guarantee strict monotonic durations
+      for (let i = 0; i < sceneTimings.length; i += 1) {
+        if (i > 0 && sceneTimings[i].startSec !== sceneTimings[i - 1].endSec) {
+          sceneTimings[i].startSec = sceneTimings[i - 1].endSec;
+        }
+        if (sceneTimings[i].endSec <= sceneTimings[i].startSec + 0.45) {
+          sceneTimings[i].endSec = Number(
+            (sceneTimings[i].startSec + 0.6).toFixed(3)
+          );
+        }
+      }
+
+      return {
+        audioBuffer,
+        voiceUsed: voice,
+        leadTrimSec,
+        totalAudioSec: sceneTimings[sceneTimings.length - 1]?.endSec || effectiveTotalSec,
+        sceneTimings,
+      };
+    } catch {
+      // try next voice candidate
+    } finally {
+      try {
+        tts.close();
+      } catch {
+        // ignore close error
+      }
+    }
+  }
+
+  return undefined;
+}
+
+function computeProportionalSceneTimings(
+  lines: string[],
+  totalSec: number
+): ContinuousNarrationSceneTiming[] {
+  const weights = lines.map((l) => Math.max(8, l.length));
+  const sum = weights.reduce((a, b) => a + b, 0);
+  let cursor = 0;
+  return lines.map((_, i) => {
+    const startSec = Number(cursor.toFixed(3));
+    const endSec =
+      i === lines.length - 1
+        ? Number(totalSec.toFixed(3))
+        : Number((cursor + totalSec * (weights[i] / sum)).toFixed(3));
+    cursor = endSec;
+    return { sceneIndex: i, startSec, endSec };
+  });
+}
+
 /**
  * Generates synced human-tone MP3 voiceover clips for every scene in a 5-scene Reel storyboard.
  */
 export async function synthesizeStoryboardVoiceovers(
   scenes: VideoSceneDTO[],
-  language: ContentLanguage | string
+  language: ContentLanguage | string,
+  options?: VoiceSynthesisOptions
 ): Promise<{ scenes: VideoSceneDTO[]; audioGeneratedCount: number }> {
   const result: VideoSceneDTO[] = new Array(scenes.length);
   let audioGeneratedCount = 0;
@@ -170,7 +784,11 @@ export async function synthesizeStoryboardVoiceovers(
       batch.map(async (scene, offset) => {
         const idx = i + offset;
         const spoken = scene.voiceoverLine?.trim() || scene.caption?.trim() || "";
-        const audioDataUrl = await synthesizeVoiceoverClip(spoken, language);
+        const audioDataUrl = await synthesizeVoiceoverClip(
+          spoken,
+          language,
+          options
+        );
         if (audioDataUrl) audioGeneratedCount += 1;
         result[idx] = {
           ...scene,

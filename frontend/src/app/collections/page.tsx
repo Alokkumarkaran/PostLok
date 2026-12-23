@@ -11,6 +11,7 @@ import {
   Edit3,
   Layers,
   Loader2,
+  Lock,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -18,6 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useCollections } from "@frontend/components/collections/CollectionProvider";
+import { useConfirmDelete } from "@frontend/components/layout/ConfirmDeleteProvider";
 import { useToast } from "@frontend/components/layout/ToastProvider";
 import type {
   AccountCollectionDTO,
@@ -33,6 +35,7 @@ function getInitials(name: string): string {
 export default function CollectionsPage() {
   const router = useRouter();
   const { toast } = useToast();
+  const { confirmDelete } = useConfirmDelete();
   const {
     collections,
     activeCollection,
@@ -97,26 +100,37 @@ export default function CollectionsPage() {
       });
       return;
     }
-    const ok = window.confirm(
-      `Delete "${col.name}" and ALL its isolated posts, watchlist sources, brand voices, and logs? This cannot be undone.`
-    );
-    if (!ok) return;
-    setDeletingId(col._id);
-    try {
-      await deleteCollection(col._id);
-      toast({
-        title: `Deleted "${col.name}"`,
-        kind: "info",
-      });
-    } catch (err) {
-      toast({
-        title: "Delete failed",
-        description: err instanceof Error ? err.message : "Error",
-        kind: "error",
-      });
-    } finally {
-      setDeletingId(null);
-    }
+    confirmDelete({
+      title: `Delete "${col.name}"?`,
+      description:
+        "This permanently deletes the account collection and ALL isolated data inside it. This action cannot be undone.",
+      itemLabel: `${col.name}${col.handle ? ` (${col.handle})` : ""}`,
+      details: [
+        `${col.stats.totalPosts} post(s) & unreferenced generated media`,
+        `${col.stats.sourcesCount} watchlist source(s) & analyzed posts`,
+        `${col.stats.voicesCount} brand voice(s), run logs & automation config`,
+      ],
+      confirmLabel: "Delete Collection & All Data",
+      onConfirm: async () => {
+        setDeletingId(col._id);
+        try {
+          await deleteCollection(col._id);
+          toast({
+            title: `Deleted "${col.name}" & all collection data`,
+            kind: "info",
+          });
+        } catch (err) {
+          toast({
+            title: "Delete failed",
+            description: err instanceof Error ? err.message : "Error",
+            kind: "error",
+          });
+          throw err;
+        } finally {
+          setDeletingId(null);
+        }
+      },
+    });
   };
 
   return (
@@ -129,7 +143,7 @@ export default function CollectionsPage() {
             Account Collections (Multi-Brand Hub)
           </h1>
           <p className="text-xs text-[var(--text-secondary)] sm:text-sm">
-            Group each brand&apos;s Facebook Page, Instagram Business &amp; YouTube Shorts into its own 100% isolated collection. Switch anytime from the navbar dropdown.
+            Group each brand&apos;s Facebook Page, Instagram Business &amp; YouTube Shorts into its own 100% isolated collection. Credentials are end-to-end encrypted in transit (RSA-OAEP-256) and stored encrypted in MongoDB (AES-256-GCM).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -183,7 +197,7 @@ export default function CollectionsPage() {
       </div>
 
       {/* Collection Cards */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         {collections.map((col, idx) => {
           const isActive = activeCollection?._id === col._id;
           const vRes = verifyMap[col._id];
@@ -228,6 +242,14 @@ export default function CollectionsPage() {
                       {isActive ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-400">
                           <Check className="h-3 w-3" /> Active
+                        </span>
+                      ) : null}
+                      {col.encryptedAtRest !== false ? (
+                        <span
+                          title="Stored in MongoDB with AES-256-GCM authenticated encryption"
+                          className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-400"
+                        >
+                          <Lock className="h-2.5 w-2.5" /> Encrypted
                         </span>
                       ) : null}
                     </div>

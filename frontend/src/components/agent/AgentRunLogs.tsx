@@ -1,21 +1,43 @@
 "use client";
 
 import React, { useState } from "react";
-import { ChevronDown, ChevronUp, Clock } from "lucide-react";
+import { ChevronDown, ChevronUp, Clock, Trash2 } from "lucide-react";
 import type { AgentRunLogDTO } from "@shared/types";
 
-export function AgentRunLogs({ logs }: { logs: AgentRunLogDTO[] }) {
+interface AgentRunLogsProps {
+  logs: AgentRunLogDTO[];
+  onDeleteLog?: (id: string) => Promise<void>;
+  onClearLogs?: () => Promise<void>;
+}
+
+export function AgentRunLogs({
+  logs,
+  onDeleteLog,
+  onClearLogs,
+}: AgentRunLogsProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   return (
     <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
-      <div>
-        <h2 className="font-display text-sm font-semibold sm:text-base">
-          Live Agent Run Logs
-        </h2>
-        <p className="text-xs text-[var(--text-muted)]">
-          Observable timeline of manual and scheduled agent sweeps.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-display text-sm font-semibold sm:text-base">
+            Live Agent Run Logs
+          </h2>
+          <p className="text-xs text-[var(--text-muted)]">
+            Observable timeline of manual and scheduled agent sweeps.
+          </p>
+        </div>
+        {logs.length > 0 && onClearLogs ? (
+          <button
+            type="button"
+            onClick={() => void onClearLogs()}
+            className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-400 transition hover:bg-rose-500/20"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear All Logs
+          </button>
+        ) : null}
       </div>
 
       {logs.length === 0 ? (
@@ -65,6 +87,27 @@ export function AgentRunLogs({ logs }: { logs: AgentRunLogDTO[] }) {
                     <span>Skipped: {run.postsSkippedNoise}</span>
                     <span>Generated: {run.postsGenerated}</span>
                     <span>Published: {run.postsAutoPublished}</span>
+                    {onDeleteLog ? (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        title="Delete run log"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void onDeleteLog(run._id);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            void onDeleteLog(run._id);
+                          }
+                        }}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-rose-400 transition hover:bg-rose-500/15"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </span>
+                    ) : null}
                     {isOpen ? (
                       <ChevronUp className="h-4 w-4" />
                     ) : (

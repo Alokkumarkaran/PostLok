@@ -4,6 +4,7 @@ export interface StudioJobProgress {
   message: string;
   done: boolean;
   error?: string;
+  warning?: string;
   updatedAt: number;
 }
 

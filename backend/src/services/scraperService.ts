@@ -481,6 +481,20 @@ async function fetchFacebookGraphPosts(
 }
 
 /**
+ * Strips markdown image tags, verbose URLs, and repeated whitespace so Gemini receives dense readable copy.
+ */
+function compactWebMarkdown(raw: string, maxChars: number): string {
+  return raw
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, maxChars);
+}
+
+/**
  * 100% FREE: Public Web Reader (r.jina.ai) + Gemini extraction for public social profiles/pages.
  */
 async function fetchFreeWebReaderPosts(params: {
@@ -501,19 +515,20 @@ async function fetchFreeWebReaderPosts(params: {
     throw new Error(`Web reader HTTP ${res.status}`);
   }
 
-  const markdown = (await res.text()).slice(0, 5500);
-  const lower = markdown.toLowerCase();
+  const rawMarkdown = await res.text();
+  const lower = rawMarkdown.toLowerCase();
   const looksLikeLoginWall =
     lower.includes("log into facebook") ||
     lower.includes("log in or sign up") ||
     lower.includes("you must log in to continue") ||
     (lower.includes("log in") && lower.includes("create new account"));
 
-  if (markdown.length < 250 || looksLikeLoginWall) {
+  if (rawMarkdown.length < 250 || looksLikeLoginWall) {
     throw new Error(
       `${params.platform} requires login to view this profile/page publicly.`
     );
   }
+  const markdown = compactWebMarkdown(rawMarkdown, 3200);
 
   const extractionSchema = {
     type: Type.OBJECT,
@@ -548,11 +563,12 @@ async function fetchFreeWebReaderPosts(params: {
     model: AI_MODELS.triage,
     fallbackModel: AI_MODELS.writerFallback,
     systemInstruction:
-      "Extract real, distinct social media posts or articles from the provided public webpage markdown. Ignore navigation menus, login prompts, bio headers, and cookie banners. Return empty array if no actual posts are visible.",
-    prompt: `PLATFORM: ${params.platform}\nSOURCE URL: ${params.profileUrl}\n\nWEBPAGE CONTENT:\n${markdown}`,
+      "Extract real social posts/articles from public markdown. Ignore nav/login/cookies. Return empty array if none.",
+    prompt: `${params.platform} | ${params.profileUrl}\n${markdown}`,
     responseSchema: extractionSchema,
     temperature: 0.1,
-    maxOutputTokens: 900,
+    maxOutputTokens: 750,
+    thinkingBudget: 0,
   });
 
   const normalized: ScrapedPostItem[] = [];
@@ -1326,11 +1342,12 @@ async function extractViaFreeWebReader(
       model: AI_MODELS.triage,
       fallbackModel: AI_MODELS.writerFallback,
       systemInstruction:
-        "Extract ONLY the main social media post, thread, or article body from the webpage markdown. Ignore navigation menus, sidebars, cookie banners, and login prompts.",
-      prompt: `URL: ${url}\n\nMARKDOWN:\n${markdown}`,
+        "Extract ONLY main post/article body from webpage markdown; drop nav/cookies/login banners.",
+      prompt: `${url}\n${compactWebMarkdown(markdown, 2600)}`,
       responseSchema: schema,
       temperature: 0.1,
-      maxOutputTokens: 1100,
+      maxOutputTokens: 850,
+      thinkingBudget: 0,
     });
 
     if (data.postText?.trim()) {

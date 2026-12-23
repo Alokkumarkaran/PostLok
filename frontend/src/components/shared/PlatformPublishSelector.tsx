@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { CheckCircle2, ExternalLink, AlertCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, ExternalLink } from "lucide-react";
 import { PUBLISH_PLATFORMS, type PublishTargetPlatform } from "@shared/constants";
 import type { PlatformPublishEntry } from "@shared/types";
 
@@ -72,9 +72,11 @@ export function PlatformPublishSelector({
               type="button"
               onClick={() => toggle(plat)}
               title={
-                ytNeedsVideo
-                  ? "YouTube Shorts requires a rendered 9:16 MP4 video"
-                  : `Toggle ${meta.label}`
+                result?.status === "failed" && result.error
+                  ? `${meta.label} failed: ${result.error}`
+                  : ytNeedsVideo
+                    ? "YouTube Shorts requires a rendered 9:16 MP4 video"
+                    : `Toggle ${meta.label}`
               }
               className={`inline-flex items-center gap-1.5 rounded-xl border font-semibold transition ${
                 compact ? "min-h-[34px] px-2.5 text-[11px]" : "min-h-[38px] px-3 text-xs"
@@ -93,7 +95,7 @@ export function PlatformPublishSelector({
               {result?.status === "posted" ? (
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
               ) : result?.status === "failed" ? (
-                <AlertCircle className="h-3.5 w-3.5 text-amber-400" />
+                <AlertCircle className="h-3.5 w-3.5 text-rose-400" />
               ) : null}
             </button>
 

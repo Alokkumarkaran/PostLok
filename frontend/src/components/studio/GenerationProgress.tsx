@@ -1,8 +1,12 @@
 "use client";
 
 import React from "react";
-import { motion } from "framer-motion";
-import { Check, Film, Loader2, Mic, Sparkles } from "lucide-react";
+import { Database, Film, Image as ImageIcon, Mic, Sparkles } from "lucide-react";
+import {
+  WorkflowPipeline,
+  type WorkflowNodeItem,
+  type WorkflowNodeStatus,
+} from "@frontend/components/shared/WorkflowPipeline";
 
 export interface MasterPipelineProgressProps {
   activeStep: number; // 0..5 (5 = all complete)
@@ -10,15 +14,90 @@ export interface MasterPipelineProgressProps {
   statusLabel: string;
   includeImage: boolean;
   includeVideo: boolean;
+  isError?: boolean;
+  errorStep?: number | null;
+  errorMessage?: string;
+  warningMessage?: string;
+  warningStep?: number | null;
+  onRetry?: () => void;
+  onDismiss?: () => void;
 }
 
-const ALL_STAGES = [
-  { id: "memory", label: "1. Uniqueness Check" },
-  { id: "script", label: "2. Script & Prompts" },
-  { id: "images", label: "3. 5× CF 9:16 Images" },
-  { id: "audio", label: "4. Synced Voice Audio" },
-  { id: "video", label: "5. 9:16 Reel Video" },
+const STUDIO_STAGE_DEFS = [
+  {
+    id: "memory",
+    title: "Uniqueness Guard",
+    subtitle: "Scan last 15 posts",
+    ioLabel: "Vault → Context",
+    edgeLabel: "Context",
+    detail: "Reads MongoDB history so hook & angle stay fresh.",
+    icon: Database,
+  },
+  {
+    id: "script",
+    title: "Gemini Copy + Plan",
+    subtitle: "JSON copy & scenes",
+    ioLabel: "Brief → JSON Script",
+    edgeLabel: "JSON Plan",
+    detail: "Crafts hook, post copy, SEO tags, audio lines & dynamic visual scenes.",
+    icon: Sparkles,
+  },
+  {
+    id: "images",
+    title: "CF FLUX Visuals",
+    subtitle: "Dynamic 9:16 scenes",
+    ioLabel: "Prompts → 9:16 PNGs",
+    edgeLabel: "Scene Visuals",
+    detail: "Generates content-matched Cloudflare FLUX / Gemini visuals.",
+    icon: ImageIcon,
+  },
+  {
+    id: "audio",
+    title: "Continuous Audio",
+    subtitle: "Voice + Word Sync",
+    ioLabel: "Script → MP3 Flow",
+    edgeLabel: "Audio MP3",
+    detail: "Synthesizes natural flow voiceover + word boundary timing.",
+    icon: Mic,
+  },
+  {
+    id: "video",
+    title: "FFmpeg 9:16 MP4",
+    subtitle: "Top Hook + Captions",
+    ioLabel: "Media → H.264 MP4",
+    edgeLabel: "9:16 MP4",
+    detail: "Renders Ken Burns motion, multi-color captions & mastered audio.",
+    icon: Film,
+  },
 ] as const;
+
+function resolveStudioNodeMetric(
+  nodeId: string,
+  status: WorkflowNodeStatus,
+  statusLabel: string,
+  progressPct: number
+): string | undefined {
+  if (status === "error") return "Failed";
+  if (status === "warning") return "Fallback";
+  if (status === "completed") {
+    return nodeId === "images" ? "Visuals OK" : "Done";
+  }
+  if (status !== "running") return undefined;
+
+  const sceneMatch = statusLabel.match(/(\d+\s*\/\s*\d+)/);
+  if (sceneMatch && nodeId === "images") {
+    return `Scene ${sceneMatch[1].replace(/\s+/g, "")}`;
+  }
+  const voiceMatch = statusLabel.match(/([a-z]{2}-[A-Z]{2}-\w+Neural)/i);
+  if (voiceMatch) {
+    return voiceMatch[1].replace(/^[a-z]{2}-[A-Z]{2}-/i, "");
+  }
+  const durMatch = statusLabel.match(/(\d+(?:\.\d+)?s)\b/i);
+  if (durMatch && (nodeId === "audio" || nodeId === "video")) {
+    return durMatch[1];
+  }
+  return `${Math.max(4, Math.min(99, Math.round(progressPct)))}%`;
+}
 
 export function GenerationProgress({
   activeStep,
@@ -26,100 +105,79 @@ export function GenerationProgress({
   statusLabel,
   includeImage,
   includeVideo,
+  isError = false,
+  errorStep,
+  errorMessage,
+  warningMessage,
+  warningStep,
+  onRetry,
+  onDismiss,
 }: MasterPipelineProgressProps) {
-  const visibleStages = !includeImage
-    ? ALL_STAGES.slice(0, 2)
+  const visibleDefs = !includeImage
+    ? STUDIO_STAGE_DEFS.slice(0, 2)
     : !includeVideo
-      ? ALL_STAGES.slice(0, 3)
-      : ALL_STAGES;
+      ? STUDIO_STAGE_DEFS.slice(0, 3)
+      : STUDIO_STAGE_DEFS;
 
-  const isAllDone = activeStep >= visibleStages.length;
+  const totalCount = visibleDefs.length;
+  const resolvedErrorStep =
+    isError && typeof errorStep === "number"
+      ? Math.min(totalCount - 1, Math.max(0, errorStep))
+      : isError
+        ? Math.min(totalCount - 1, Math.max(0, activeStep))
+        : null;
+
+  const resolvedWarningStep =
+    !isError && warningMessage && typeof warningStep === "number"
+      ? Math.min(totalCount - 1, Math.max(0, warningStep))
+      : !isError && warningMessage
+        ? Math.max(0, totalCount - 1)
+        : null;
+
+  const isRunning = !isError && activeStep < totalCount && progressPct < 100;
+
+  const nodes: WorkflowNodeItem[] = visibleDefs.map((def, idx) => {
+    let status: WorkflowNodeStatus = "pending";
+    if (resolvedErrorStep !== null) {
+      if (idx < resolvedErrorStep) status = "completed";
+      else if (idx === resolvedErrorStep) status = "error";
+      else status = "pending";
+    } else if (activeStep >= totalCount || progressPct >= 100) {
+      status = resolvedWarningStep === idx ? "warning" : "completed";
+    } else if (idx < activeStep) {
+      status = resolvedWarningStep === idx ? "warning" : "completed";
+    } else if (idx === activeStep) {
+      status = "running";
+    }
+
+    return {
+      id: def.id,
+      stepNumber: idx + 1,
+      title: def.title,
+      subtitle: def.subtitle,
+      ioLabel: def.ioLabel,
+      edgeLabel: def.edgeLabel,
+      metric: resolveStudioNodeMetric(def.id, status, statusLabel, progressPct),
+      status,
+      detail: status === "running" ? statusLabel : def.detail,
+      error: status === "error" ? errorMessage || statusLabel : undefined,
+      warning: status === "warning" ? warningMessage : undefined,
+      icon: def.icon,
+    };
+  });
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: -6 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-3 rounded-2xl border border-indigo-500/30 bg-[var(--bg-surface)] p-4 shadow-sm"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          {isAllDone ? (
-            <div className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400">
-              <Check className="h-3.5 w-3.5" />
-            </div>
-          ) : (
-            <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
-          )}
-          <span className="text-xs font-semibold text-[var(--text-primary)]">
-            {statusLabel}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 text-[11px]">
-          {includeVideo ? (
-            <span className="hidden items-center gap-1 rounded-full bg-indigo-500/12 px-2 py-0.5 font-medium text-indigo-400 sm:inline-flex">
-              <Film className="h-3 w-3" />
-              <Mic className="h-3 w-3" />
-              5 Images + Audio + Video
-            </span>
-          ) : (
-            <span className="hidden items-center gap-1 rounded-full bg-indigo-500/12 px-2 py-0.5 font-medium text-indigo-400 sm:inline-flex">
-              <Sparkles className="h-3 w-3" />
-              PostLok AI Pipeline
-            </span>
-          )}
-          <span className="font-mono text-xs font-bold text-indigo-400">
-            {Math.min(100, Math.max(0, Math.round(progressPct)))}%
-          </span>
-        </div>
-      </div>
-
-      {/* Smooth Master Progress Bar */}
-      <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-        <div
-          className={`h-full rounded-full transition-all duration-300 ${
-            isAllDone
-              ? "bg-emerald-500"
-              : "bg-gradient-to-r from-indigo-500 via-violet-500 to-amber-500"
-          }`}
-          style={{ width: `${Math.min(100, Math.max(5, progressPct))}%` }}
-        />
-      </div>
-
-      {/* Responsive Stage Pills */}
-      <div
-        className={`grid gap-1.5 text-center text-[10px] font-semibold sm:text-[11px] ${
-          visibleStages.length === 5
-            ? "grid-cols-2 sm:grid-cols-5"
-            : visibleStages.length === 3
-              ? "grid-cols-3"
-              : "grid-cols-2"
-        }`}
-      >
-        {visibleStages.map((stage, idx) => {
-          const done = idx < activeStep || isAllDone;
-          const current = idx === activeStep && !isAllDone;
-          return (
-            <div
-              key={stage.id}
-              className={`flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 transition ${
-                current
-                  ? "border-indigo-500 bg-indigo-500/15 text-indigo-400"
-                  : done
-                    ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-400"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/45 text-[var(--text-muted)]"
-              }`}
-            >
-              {done ? (
-                <Check className="h-3 w-3 shrink-0" />
-              ) : current ? (
-                <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
-              ) : null}
-              <span className="truncate">{stage.label}</span>
-            </div>
-          );
-        })}
-      </div>
-    </motion.div>
+    <WorkflowPipeline
+      title="Studio Creation Workflow"
+      badgeLabel={includeVideo ? "Dynamic Scenes + Audio + MP4" : "PostLok AI Flow"}
+      progressPct={progressPct}
+      statusLabel={statusLabel}
+      nodes={nodes}
+      isRunning={isRunning}
+      hasError={isError}
+      errorMessage={errorMessage}
+      onRetry={onRetry}
+      onDismiss={onDismiss}
+    />
   );
 }

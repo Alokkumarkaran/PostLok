@@ -106,8 +106,8 @@ export function AccountCollectionSwitcher({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className={`flex min-h-[38px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/75 px-2.5 text-left transition hover:border-indigo-500/45 ${
-          compact ? "w-full justify-between py-2" : "max-w-[235px]"
+        className={`flex h-9 items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-2.5 text-left transition hover:border-indigo-500/45 hover:bg-[var(--bg-subtle)] ${
+          compact ? "h-auto w-full justify-between py-2" : "max-w-[230px]"
         }`}
       >
         <span className="flex min-w-0 items-center gap-2">
@@ -151,8 +151,8 @@ export function AccountCollectionSwitcher({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.98 }}
             transition={{ duration: 0.14 }}
-            className={`absolute z-50 mt-2 w-80 max-w-[92vw] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-2xl ${
-              compact ? "left-0 right-0 w-auto" : "left-0 sm:left-auto sm:right-0"
+            className={`absolute z-50 mt-2 w-80 max-w-[92vw] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 shadow-2xl backdrop-blur-2xl ${
+              compact ? "left-0 right-0 w-auto" : "left-0"
             }`}
           >
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3.5 py-2.5">

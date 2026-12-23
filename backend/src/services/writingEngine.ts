@@ -2,8 +2,11 @@ import { Type } from "@google/genai";
 import {
   AI_MODELS,
   AI_SLOP_BLACKLIST,
+  AUDIO_MOOD_OPTIONS,
   FACEBOOK_FOLD_CHAR_LIMIT,
   LENGTH_PRESETS,
+  MAX_VIDEO_SCENE_COUNT,
+  MIN_VIDEO_SCENE_COUNT,
   VIDEO_MOTION_STYLES,
   type AspectRatio,
   type ContentLanguage,
@@ -99,6 +102,14 @@ const VIDEO_SCENE_SCHEMA = {
     highlightWord: { type: Type.STRING },
     voiceoverLine: { type: Type.STRING },
   },
+  propertyOrdering: [
+    "sceneNumber",
+    "imagePrompt",
+    "motionCue",
+    "caption",
+    "highlightWord",
+    "voiceoverLine",
+  ],
   required: [
     "sceneNumber",
     "imagePrompt",
@@ -121,16 +132,42 @@ const POST_RESPONSE_SCHEMA = {
     alternateHooks: { type: Type.ARRAY, items: { type: Type.STRING } },
     imagePrompt: { type: Type.STRING },
     videoPrompt: { type: Type.STRING },
-    videoMotionStyle: { type: Type.STRING },
+    videoMotionStyle: {
+      type: Type.STRING,
+      enum: [...VIDEO_MOTION_STYLES],
+    },
     videoHookOverlay: { type: Type.STRING },
     videoAccentColor: { type: Type.STRING },
-    audioMood: { type: Type.STRING },
+    audioMood: {
+      type: Type.STRING,
+      enum: [...AUDIO_MOOD_OPTIONS],
+    },
     videoScenes: { type: Type.ARRAY, items: VIDEO_SCENE_SCHEMA },
     youtubeTitle: { type: Type.STRING },
     youtubeTags: { type: Type.ARRAY, items: { type: Type.STRING } },
     instagramHashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
     whyItWorks: { type: Type.STRING },
   },
+  propertyOrdering: [
+    "openingPattern",
+    "hookLine",
+    "postBody",
+    "engagementCta",
+    "alternateHooks",
+    "keywordsUsed",
+    "hashtags",
+    "imagePrompt",
+    "videoPrompt",
+    "videoMotionStyle",
+    "videoHookOverlay",
+    "videoAccentColor",
+    "audioMood",
+    "videoScenes",
+    "youtubeTitle",
+    "youtubeTags",
+    "instagramHashtags",
+    "whyItWorks",
+  ],
   required: [
     "openingPattern",
     "hookLine",
@@ -267,7 +304,7 @@ function normalizeVideoPlan(raw: {
   const captions = (raw.videoCaptions || [])
     .map((c) => c.trim())
     .filter((c) => Boolean(c) && (!isHindi || hasDevanagari(c)))
-    .slice(0, 5);
+    .slice(0, MAX_VIDEO_SCENE_COUNT);
 
   while (captions.length < 3) {
     captions.push(
@@ -284,11 +321,15 @@ function normalizeVideoPlan(raw: {
     "Wide environmental storytelling shot showing authentic everyday human tension",
     "Minimalist studio conceptual visual metaphor on rich matte background with light beams",
     "Candid over-the-shoulder action shot capturing breakthrough work and warm glow",
+    "Dramatic low-angle architectural silhouette with bold contrasting rim highlights",
+    "Overhead editorial flatlay composition with crisp shadows and rich texture",
+    "Dynamic side-angle motion shot with subtle golden depth bokeh",
+    "Atmospheric backlit close-up revealing turning point emotion and clarity",
     "Uplifting golden-hour hero portrait leaving an unforgettable emotional payoff",
   ];
 
   const normalizedScenes: VideoSceneDTO[] = (raw.videoScenes || [])
-    .slice(0, 5)
+    .slice(0, MAX_VIDEO_SCENE_COUNT)
     .map((sc, idx) => {
       let rawCap = sc.caption?.trim() || "";
       let rawVoice = sc.voiceoverLine?.trim() || "";
@@ -333,7 +374,7 @@ function normalizeVideoPlan(raw: {
       };
     });
 
-  while (normalizedScenes.length < 5) {
+  while (normalizedScenes.length < MIN_VIDEO_SCENE_COUNT) {
     const idx = normalizedScenes.length;
     const cap =
       idx === 0
@@ -371,7 +412,7 @@ function normalizeVideoPlan(raw: {
         : raw.videoHookOverlay?.trim().slice(0, 65)) ||
       normalizedScenes[0]?.caption ||
       raw.hookLine.trim().slice(0, 55),
-    videoCaptions: normalizedScenes.map((s) => s.caption).slice(0, 5),
+    videoCaptions: normalizedScenes.map((s) => s.caption).slice(0, MAX_VIDEO_SCENE_COUNT),
     videoAccentColor: accent,
     videoDurationSec: 15,
     narrationScript: combinedScript,
@@ -385,6 +426,17 @@ function getLengthInstruction(length: LengthPreset): string {
   return found ? `${found.label} (${found.words})` : "Dwell Sweet-Spot (115-175 words)";
 }
 
+/**
+ * Keeps opening hook + core argument + closing payoff from long sources while cutting excess input tokens.
+ */
+function compactSourceText(raw: string, maxChars = 1150): string {
+  const clean = raw.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxChars) return clean;
+  const head = Math.round(maxChars * 0.72);
+  const tail = maxChars - head - 5;
+  return `${clean.slice(0, head)} ... ${clean.slice(-tail)}`;
+}
+
 function buildHumanSystemInstruction(params: {
   platform: SocialPlatform;
   language: ContentLanguage;
@@ -396,38 +448,39 @@ function buildHumanSystemInstruction(params: {
   historyGuardBlock: string;
 }): string {
   const extraBanned = params.brandVoice?.bannedWords ?? [];
-  const compactBanned = [...AI_SLOP_BLACKLIST.slice(0, 14), ...extraBanned].join(", ");
+  const compactBanned = [...AI_SLOP_BLACKLIST.slice(0, 12), ...extraBanned].join(",");
 
   const voiceSection = params.brandVoice
     ? [
-        `VOICE: ${params.brandVoice.name || "Custom"}`,
-        params.brandVoice.targetAudience ? `Audience: ${params.brandVoice.targetAudience}` : "",
-        params.brandVoice.toneGuidelines ? `Guidelines: ${params.brandVoice.toneGuidelines}` : "",
-      ]
-        .filter(Boolean)
-        .join(" | ")
-    : "VOICE: Authentic grounded creator talking directly to the reader.";
+      params.brandVoice.name || "Brand",
+      params.brandVoice.targetAudience ? `Aud:${params.brandVoice.targetAudience.slice(0, 80)}` : "",
+      params.brandVoice.toneGuidelines ? `Style:${params.brandVoice.toneGuidelines.slice(0, 120)}` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ")
+    : "Creator talking directly over coffee";
 
   const languageRule =
     params.language === "Hinglish"
-      ? "Write conversational Hinglish (natural Roman Hindi + everyday English)."
+      ? "Natural Roman Hinglish."
       : params.language === "Hindi"
-        ? "Write warm, crisp modern Hindi (Devanagari). Sound like an insightful friend—NEVER robotic textbook Hindi or clichés ('इस तेज़-तर्रार दुनिया में', 'अत्यंत महत्वपूर्ण')."
-        : "Write crisp, everyday human English (6th-8th grade readability).";
+        ? "Crisp spoken Devanagari Hindi (warm human flow, NO stiff textbook Hindi)."
+        : "Crisp 6th-8th grade everyday English.";
 
-  return `Elite ${params.platform.toUpperCase()} copywriter, SEO strategist & 9:16 Reels storyboard director.
-${voiceSection}
-
-RULES:
-1. ${languageRule} Tone: ${params.tone}. Length: ${getLengthInstruction(params.length)}.
-2. BANNED CLICHÉS: ${compactBanned}. No emoji bullet spam or "Like/comment/share".
-3. FB ALGO + DWELL:
-   - hookLine (55-${FACEBOOK_FOLD_CHAR_LIMIT} chars): instant curiosity/tension above "See more" fold.
-   - postBody: airy mobile spacing (\\n\\n), crisp 1-2 line rhythm, 1 natural retention bridge mid-post.
-   - engagementCta: specific low-friction question/choice that sparks comments.
-4. HIGH-REACH SEO & HASHTAGS: Weave 5-8 high-reach discovery keywords into postBody + return them in keywordsUsed. Return 5-7 high-reach hashtags (mix broad + niche, # prefix).
-5. FRAMEWORK "${params.frameworkName}": ${params.frameworkOpeningRule}
-6. VISUALS: English prompts optimized for FLUX (concrete subject, framing, dramatic lighting, NO cluttered text).
+  return `Senior ${params.platform.toUpperCase()} copywriter, SEO strategist & 9:16 Reels director.
+VOICE: ${voiceSection}
+LANG: ${languageRule} Tone:${params.tone}. Length:${getLengthInstruction(params.length)}.
+BAN: ${compactBanned}; no emoji-bullet spam or 'like/comment/share'.
+STRUCTURE (${params.frameworkName}: ${params.frameworkOpeningRule}):
+- hookLine (55-${FACEBOOK_FOLD_CHAR_LIMIT} chars): irresistible curiosity gap or bold truth above FB fold (makes readers tap "See more").
+- postBody: airy \\n\\n mobile lines + 1 mid retention bridge; weave 5 keywords naturally.
+- engagementCta: low-friction comment/save question.
+- youtubeTitle (<=80 chars): high-CTR curiosity/contrast/number clickable title in ${params.language} ending #Shorts (zero boring summaries).
+- videoHookOverlay (3-5 punchy high-tension words in ${params.language}): magnetic TOP-of-video scroll-stopper shown at 0.0-4.0s across full top width — MUST trigger an irresistible watch-till-end open loop (e.g., hidden mistake, shocking truth, urgent warning, or secret payoff; NEVER summarize or repeat Scene 1 voiceoverLine).
+MEDIA QUALITY (concise JSON fields):
+- VISUALS: 12-18 word vivid English FLUX descriptors (subject+pose, setting, lens/lighting, contrast), zero text in image. Choose scene count dynamically (${MIN_VIDEO_SCENE_COUNT} for punchy tips, 6-${MAX_VIDEO_SCENE_COUNT} for multi-step guides, rich news, or deeper stories — match actual content depth!).
+- AUDIO: voiceoverLine = 7-10 crisp spoken words per scene sounding like a bold, confident human creator (short punchy Hindi phrases, natural commas/em-dashes for breath pauses, NO formal bookish words, NO emojis/hashtags, continuous S1->last-scene flow).
+- CAPTIONS: 3-5 crisp words per scene in ${params.language} + 1 exact highlightWord from caption.
 
 ${params.historyGuardBlock}`;
 }
@@ -447,7 +500,7 @@ export async function generateHumanPost(params: {
   aspectRatio: AspectRatio;
   recommendedAngle?: string;
 }): Promise<GeneratedPostPayload> {
-  const recentHistory = await fetchRecentPostHistory(8, params.collectionId);
+  const recentHistory = await fetchRecentPostHistory(6, params.collectionId);
   const selectedFramework = pickFramework(params.framework, recentHistory);
   const historyGuardBlock = buildHistoryGuardPromptBlock(recentHistory);
 
@@ -464,38 +517,25 @@ export async function generateHumanPost(params: {
 
   const keywordDirective =
     params.customKeywords && params.customKeywords.length > 0
-      ? `Target keywords to weave naturally: ${params.customKeywords.join(", ")}.`
-      : "Pick 5-8 high-reach discovery keywords & weave naturally.";
+      ? `Keywords: ${params.customKeywords.slice(0, 6).join(", ")}`
+      : "Pick 5 high-reach SEO keywords.";
 
   const angleDirective = params.recommendedAngle
-    ? `Fresh Angle: ${params.recommendedAngle}`
+    ? `Angle: ${params.recommendedAngle.slice(0, 140)}`
     : "";
 
-  const prompt = `${
-    params.mode === "repurpose" ? "REWRITE ORIGINAL:" : "TURN IDEA INTO POST:"
-  }
+  const prompt = `${params.mode === "repurpose" ? "REWRITE:" : "IDEA:"}
 """
-${params.inputRaw.trim().slice(0, 1800)}
+${compactSourceText(params.inputRaw, 1150)}
 """
 ${angleDirective}
-${keywordDirective}
-Style: ${params.imageStyle} (${params.aspectRatio}).
+${keywordDirective} | VisualStyle: ${params.imageStyle} (${params.aspectRatio}).
 
-Return JSON:
-- openingPattern: 3-5 word hook pattern
-- hookLine, postBody (no repeated hook/CTA), engagementCta, alternateHooks (3 distinct)
-- keywordsUsed (5-8 high-reach keywords), hashtags (5-7 high-reach tags with #)
-- imagePrompt: English 9:16 Scene 1 hero FLUX prompt
-- videoPrompt: English overall 9:16 Reel direction (transitions, lighting, rhythm)
-- videoMotionStyle: "Ken Burns Cinematic Zoom" | "Parallax Pan + Glow" | "Story Reel Reveal" | "Minimalist Pulse"
-- videoHookOverlay: crisp 4-7 word ${params.language} opening line
-- videoAccentColor: vivid hex (#f59e0b, #38bdf8, #10b981, #ec4899)
-- audioMood: "Warm Storytelling" | "Inspiring Cinematic" | "Upbeat Creator" | "Calm Deep Focus"
-- videoScenes: 5 visually DIFFERENT 9:16 scenes (Hook -> Tension -> Turning Point -> Action -> Payoff) forming ONE connected story. ZERO text in images. Each: sceneNumber (1..5), unique English imagePrompt, English motionCue, 4-6 word ${params.language} caption (Hindi=pure Devanagari), 1 power highlightWord from caption, cohesive 7-11 word spoken ${params.language} voiceoverLine (comma-paced storytelling flow, no emojis/hashtags).
-- youtubeTitle: punchy <= 90 char YouTube Shorts title in ${params.language} ending with #Shorts
-- youtubeTags: 8-12 clean YouTube search keyword tags (no # symbol)
-- instagramHashtags: 10-14 high-reach Instagram niche + broad hashtags with # prefix
-- whyItWorks: 1 sentence on hook & dwell psychology.`;
+Output compact JSON matching schema:
+- openingPattern (3-4w), hookLine, postBody (don't repeat hook/CTA), engagementCta, alternateHooks (3 distinct <=90c)
+- keywordsUsed (5), hashtags (5 #tags), instagramHashtags (8-10 #tags), youtubeTitle (<=80c high-CTR clickable title ending #Shorts), youtubeTags (6-8 clean terms), whyItWorks (1 short line)
+- imagePrompt (Scene 1 hero), videoPrompt (1 concise cinematic Reel direction), videoHookOverlay (3-5 high-tension words TOP banner in ${params.language} locking viewers to watch full Reel), videoAccentColor (#fbbf24|#38bdf8|#34d399|#fb7185)
+- videoScenes (dynamically ${MIN_VIDEO_SCENE_COUNT}-${MAX_VIDEO_SCENE_COUNT} distinct beats as content demands: Hook -> Conflict -> Shifts/Proofs -> Final Payoff; concise English imagePrompt+motionCue, 3-5w ${params.language} caption, exact highlightWord, spoken 7-10w ${params.language} voiceoverLine).`;
 
   const { data, modelUsed } = await generateStructuredJson<RawGeminiPostJson>({
     model: AI_MODELS.writerPrimary,
@@ -503,11 +543,12 @@ Return JSON:
     systemInstruction,
     prompt,
     responseSchema: POST_RESPONSE_SCHEMA,
-    temperature: 0.85,
-    maxOutputTokens: 2300,
+    temperature: 0.84,
+    maxOutputTokens: 2250,
+    thinkingBudget: 256,
   });
 
-  // Compact text-only anti-slop pass (never re-generates 5 full videoScenes)
+  // Low-cost text-only anti-slop repair (runs on lightweight triage model, zero thinking tokens)
   const combined = `${data.hookLine}\n${data.postBody}\n${data.engagementCta}`;
   const hits = findBlacklistedPhrases(combined, params.brandVoice?.bannedWords);
   let finalData = data;
@@ -530,9 +571,9 @@ Return JSON:
       engagementCta: string;
       alternateHooks: string[];
     }>({
-      model: AI_MODELS.writerPrimary,
+      model: AI_MODELS.triage,
       fallbackModel: AI_MODELS.writerFallback,
-      systemInstruction: `Remove banned clichés (${hits.join(", ")}) in ${params.language}. Preserve tone, \\n\\n breaks, and human punch.`,
+      systemInstruction: `Replace clichés (${hits.join(",")}) in ${params.language}. Keep \\n\\n breaks & punch.`,
       prompt: JSON.stringify({
         hookLine: data.hookLine,
         postBody: data.postBody,
@@ -540,8 +581,9 @@ Return JSON:
         alternateHooks: data.alternateHooks,
       }),
       responseSchema: cleanupSchema,
-      temperature: 0.72,
-      maxOutputTokens: 900,
+      temperature: 0.65,
+      maxOutputTokens: 650,
+      thinkingBudget: 0,
     });
     finalData = {
       ...data,
@@ -680,17 +722,17 @@ export async function refineHumanPost(params: {
   }>({
     model: AI_MODELS.writerPrimary,
     fallbackModel: AI_MODELS.writerFallback,
-    systemInstruction: `You are refining an existing ${params.platform} post in ${params.language}.
-Keep it 100% human, 6th-8th grade readability, zero AI clichés (${AI_SLOP_BLACKLIST.slice(0, 12).join(", ")}), and preserve \\n\\n spacing.`,
-    prompt: `INSTRUCTION: ${actionMap[params.action]}
-
-CURRENT POST:
-hookLine: ${params.hookLine}
-postBody: ${params.postBody}
-engagementCta: ${params.engagementCta}`,
+    systemInstruction: `Refine ${params.platform} post in ${params.language}. Human 6th-grade tone, preserve \\n\\n breaks, ban: ${AI_SLOP_BLACKLIST.slice(0, 10).join(",")}.`,
+    prompt: `${actionMap[params.action]}
+${JSON.stringify({
+      hookLine: params.hookLine,
+      postBody: params.postBody,
+      engagementCta: params.engagementCta,
+    })}`,
     responseSchema: schema,
-    temperature: 0.8,
-    maxOutputTokens: 900,
+    temperature: 0.78,
+    maxOutputTokens: 700,
+    thinkingBudget: 64,
   });
 
   const analytics = computePostMetrics({
@@ -755,17 +797,20 @@ export async function polishPostForMaxInteraction(params: {
     alternateHooks: string[];
     whyItWorks: string;
   }>({
-    model: AI_MODELS.writerPrimary,
-    fallbackModel: AI_MODELS.writerFallback,
-    systemInstruction: `Ruthless Senior Social Editor polishing a ${params.platform} post in ${params.language} for maximum comments, saves & dwell time. Keep hookLine <= ${FACEBOOK_FOLD_CHAR_LIMIT} chars, crisp retention bridge, 5-8 high-reach keywords, 5-7 high-reach hashtags, zero AI clichés (${AI_SLOP_BLACKLIST.slice(0, 10).join(", ")}).`,
-    prompt: `UPGRADE THIS DRAFT:
-hookLine: ${params.draft.hookLine}
-postBody: ${params.draft.postBody}
-engagementCta: ${params.draft.engagementCta}
-keywordsUsed: ${params.draft.keywordsUsed.join(", ")}`,
+    model: AI_MODELS.writerFallback,
+    fallbackModel: AI_MODELS.writerStable,
+    fallbackModels: [AI_MODELS.triageStable],
+    systemInstruction: `Senior Social Editor polishing ${params.platform} (${params.language}) for comments & dwell. hookLine <= ${FACEBOOK_FOLD_CHAR_LIMIT}c, 5 SEO keywords, 5 #hashtags, zero clichés (${AI_SLOP_BLACKLIST.slice(0, 8).join(",")}).`,
+    prompt: `UPGRADE:\n${JSON.stringify({
+      hookLine: params.draft.hookLine,
+      postBody: params.draft.postBody,
+      engagementCta: params.draft.engagementCta,
+      keywordsUsed: params.draft.keywordsUsed.slice(0, 5),
+    })}`,
     responseSchema: polishSchema,
     temperature: 0.72,
-    maxOutputTokens: 1100,
+    maxOutputTokens: 680,
+    thinkingBudget: 0,
   });
 
   const normalizedHashtags = (data.hashtags?.length ? data.hashtags : params.draft.hashtags)
@@ -810,12 +855,20 @@ export async function generateVideoPlanForPost(params: {
     type: Type.OBJECT,
     properties: {
       videoPrompt: { type: Type.STRING },
-      videoMotionStyle: { type: Type.STRING },
+      videoMotionStyle: { type: Type.STRING, enum: [...VIDEO_MOTION_STYLES] },
       videoHookOverlay: { type: Type.STRING },
       videoAccentColor: { type: Type.STRING },
-      audioMood: { type: Type.STRING },
+      audioMood: { type: Type.STRING, enum: [...AUDIO_MOOD_OPTIONS] },
       videoScenes: { type: Type.ARRAY, items: VIDEO_SCENE_SCHEMA },
     },
+    propertyOrdering: [
+      "videoPrompt",
+      "videoMotionStyle",
+      "videoHookOverlay",
+      "videoAccentColor",
+      "audioMood",
+      "videoScenes",
+    ],
     required: [
       "videoPrompt",
       "videoMotionStyle",
@@ -836,26 +889,23 @@ export async function generateVideoPlanForPost(params: {
   }>({
     model: AI_MODELS.writerPrimary,
     fallbackModel: AI_MODELS.writerFallback,
-    systemInstruction: `You are a viral 9:16 Reels Director, Scriptwriter & Visual Storyboard Designer.
-Create ONE cohesive 5-scene vertical 9:16 Reel storyboard (5 distinct content-matched scenes combined into one video with synced audio narration and captions).
-EVERY scene must depict a DIFFERENT visual subject, setting, and camera angle directly describing the post content so Cloudflare FLUX generates 5 visibly different images.
-Write videoHookOverlay, scene captions, highlightWord, voiceoverLine, and narrationScript in ${params.language} — natural, human, engaging, zero emojis/hashtags in voiceoverLine.`,
-    prompt: `POST HOOK: ${params.hookLine}
-POST BODY: ${params.postBody.slice(0, 900)}
-CTA: ${params.engagementCta}
-BASE VISUAL CONCEPT: ${params.imagePrompt}
-PREFERRED MOTION STYLE: ${params.preferredMotionStyle || "Auto-pick best"}
-
-Return strict JSON:
-- videoPrompt: overall multi-scene camera/lighting/audio/rhythm prompt in English
-- videoMotionStyle: one of "Ken Burns Cinematic Zoom", "Parallax Pan + Glow", "Story Reel Reveal", "Minimalist Pulse"
-- videoHookOverlay: punchy 4-7 word opening Reel headline in ${params.language}
-- videoAccentColor: vivid hex color matching visual mood (e.g. "#f59e0b", "#6366f1")
-- audioMood: one of "Warm Storytelling", "Inspiring Cinematic", "Upbeat Creator", "Calm Deep Focus"
-- videoScenes: exactly 5 distinct vertical 9:16 scenes (sceneNumber 1..5, distinct imagePrompt in English, motionCue in English, caption in ${params.language}, highlightWord in ${params.language}, and connected natural spoken voiceoverLine in ${params.language} flowing seamlessly from Scene 1 to Scene 5 like a real human storyteller with natural commas for cadence)`,
+    systemInstruction: `9:16 Reels Director & Storyboard Scriptwriter. Build ${MIN_VIDEO_SCENE_COUNT}-${MAX_VIDEO_SCENE_COUNT} visually distinct scenes dynamically matching content complexity (Hook->Tension->Steps/Shifts->Proof->Payoff) forming 1 continuous spoken story.
+- imagePrompt & motionCue: English FLUX prompts (12-18w, concrete subject/lighting/lens, ZERO text).
+- voiceoverLine: bold, confident human-creator spoken ${params.language} (7-10w/scene with commas/em-dashes for breath pauses, natural conversational conviction, ZERO bookish phrasing/emojis/hashtags).
+- videoHookOverlay: punchy 3-5w scroll-stopping TOP-of-video curiosity gap in ${params.language} making viewers stay until the end (never repeat Scene 1).
+- caption: crisp 3-5w ${params.language} display line + 1 exact highlightWord.`,
+    prompt: `${JSON.stringify({
+      hook: params.hookLine,
+      body: params.postBody.slice(0, 650),
+      cta: params.engagementCta,
+      visual: params.imagePrompt,
+      motion: params.preferredMotionStyle || "auto",
+      lang: params.language,
+    })}`,
     responseSchema: schema,
-    temperature: 0.82,
-    maxOutputTokens: 1150,
+    temperature: 0.8,
+    maxOutputTokens: 1300,
+    thinkingBudget: 128,
   });
 
   return normalizeVideoPlan({

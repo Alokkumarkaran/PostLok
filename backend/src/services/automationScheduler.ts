@@ -7,6 +7,7 @@ import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
 import { AccountCollection } from "../models/AccountCollection";
 import {
   AutomationConfig,
+  type AutomationScheduleMode,
   type IAutomationConfig,
   type LiveAutomationStage,
 } from "../models/AutomationConfig";
@@ -23,11 +24,16 @@ declare global {
   var _postLokTicksInFlight: Set<string> | undefined;
 }
 
+export const DEFAULT_AUTOMATION_TIMEZONE = "Asia/Kolkata";
+
 export interface AutomationConfigPlain {
   key: string;
   collectionId?: string | null;
   isEnabled: boolean;
+  scheduleMode: AutomationScheduleMode;
   intervalMinutes: number;
+  dailyTimes: string[];
+  timezone: string;
   targetLanguage: ContentLanguage;
   targetTone: string;
   highInteractionMode: boolean;
@@ -42,6 +48,155 @@ export interface AutomationConfigPlain {
   lastRunAt?: Date | null;
   nextRunAt?: Date | null;
   lastRunSummary?: string;
+}
+
+export function normalizeDailyTimes(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const valid = new Set<string>();
+  for (const item of input) {
+    if (typeof item !== "string") continue;
+    const match = item.trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!match) continue;
+    const h = Number(match[1]);
+    const m = Number(match[2]);
+    if (Number.isInteger(h) && Number.isInteger(m) && h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+      valid.add(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
+    }
+  }
+  return Array.from(valid).sort().slice(0, 12);
+}
+
+export function normalizeTimezone(raw?: string | null): string {
+  const candidate = (raw || "").trim() || DEFAULT_AUTOMATION_TIMEZONE;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: candidate }).format(new Date());
+    return candidate;
+  } catch {
+    return DEFAULT_AUTOMATION_TIMEZONE;
+  }
+}
+
+function getTimeZoneDateParts(
+  date: Date,
+  timeZone: string
+): {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+} {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+
+  const lookup = (type: string) =>
+    Number(parts.find((p) => p.type === type)?.value || 0);
+
+  return {
+    year: lookup("year"),
+    month: lookup("month"),
+    day: lookup("day"),
+    hour: lookup("hour") % 24,
+    minute: lookup("minute"),
+    second: lookup("second"),
+  };
+}
+
+function getTimeZoneOffsetMs(date: Date, timeZone: string): number {
+  const p = getTimeZoneDateParts(date, timeZone);
+  const asUtcMs = Date.UTC(
+    p.year,
+    p.month - 1,
+    p.day,
+    p.hour,
+    p.minute,
+    p.second,
+    0
+  );
+  const alignedSecMs = Math.floor(date.getTime() / 1000) * 1000;
+  return asUtcMs - alignedSecMs;
+}
+
+/**
+ * Computes the next UTC Date corresponding to the earliest upcoming `HH:mm` slot
+ * in `timezone` (defaulting to Indian Standard Time `Asia/Kolkata`).
+ */
+export function getNextDailyTimeUtc(
+  dailyTimes: string[],
+  timezone = DEFAULT_AUTOMATION_TIMEZONE,
+  afterDate = new Date()
+): Date | null {
+  const slots = normalizeDailyTimes(dailyTimes);
+  if (slots.length === 0) return null;
+
+  const tz = normalizeTimezone(timezone);
+  const nowParts = getTimeZoneDateParts(afterDate, tz);
+  const baseOffsetMs = getTimeZoneOffsetMs(afterDate, tz);
+  const minThresholdMs = afterDate.getTime() + 5000;
+
+  let earliestMs: number | null = null;
+
+  for (const dayOffset of [0, 1, 2]) {
+    for (const slot of slots) {
+      const [hStr, mStr] = slot.split(":");
+      const targetUtcLocalMs = Date.UTC(
+        nowParts.year,
+        nowParts.month - 1,
+        nowParts.day + dayOffset,
+        Number(hStr),
+        Number(mStr),
+        0,
+        0
+      );
+
+      // 2-pass offset refinement handles any DST shifts accurately
+      const approxUtc = new Date(targetUtcLocalMs - baseOffsetMs);
+      const refinedOffsetMs = getTimeZoneOffsetMs(approxUtc, tz);
+      const exactUtcMs = targetUtcLocalMs - refinedOffsetMs;
+
+      if (exactUtcMs > minThresholdMs) {
+        if (earliestMs === null || exactUtcMs < earliestMs) {
+          earliestMs = exactUtcMs;
+        }
+      }
+    }
+    if (earliestMs !== null) break;
+  }
+
+  return earliestMs !== null ? new Date(earliestMs) : null;
+}
+
+export function computeNextRunAt(
+  cfg: {
+    isEnabled: boolean;
+    scheduleMode?: AutomationScheduleMode;
+    intervalMinutes: number;
+    dailyTimes?: string[];
+    timezone?: string;
+  },
+  fromDate = new Date()
+): Date | null {
+  if (!cfg.isEnabled) return null;
+  if (cfg.scheduleMode === "daily_times") {
+    return getNextDailyTimeUtc(
+      cfg.dailyTimes || [],
+      cfg.timezone || DEFAULT_AUTOMATION_TIMEZONE,
+      fromDate
+    );
+  }
+  if (cfg.intervalMinutes > 0) {
+    return new Date(fromDate.getTime() + cfg.intervalMinutes * 60 * 1000);
+  }
+  return null;
 }
 
 async function resolveConfigIdentity(collectionId?: string | null): Promise<{
@@ -76,15 +231,18 @@ export async function getOrCreateAutomationConfig(
   collectionId?: string | null
 ): Promise<AutomationConfigPlain> {
   const identity = await resolveConfigIdentity(collectionId);
+  const updateOp: Record<string, unknown> = {
+    $setOnInsert: identity.isDefault
+      ? { key: identity.key }
+      : { key: identity.key, collectionId: identity.collectionId },
+  };
+  if (identity.isDefault) {
+    updateOp.$set = { collectionId: identity.collectionId };
+  }
+
   const doc = await AutomationConfig.findOneAndUpdate(
     { key: identity.key },
-    {
-      $setOnInsert: {
-        key: identity.key,
-        collectionId: identity.collectionId,
-      },
-      ...(identity.isDefault ? { $set: { collectionId: identity.collectionId } } : {}),
-    },
+    updateOp,
     { upsert: true, new: true }
   ).lean();
 
@@ -93,7 +251,10 @@ export async function getOrCreateAutomationConfig(
       key: identity.key,
       collectionId: identity.collectionId,
       isEnabled: false,
+      scheduleMode: "interval",
       intervalMinutes: 0,
+      dailyTimes: [],
+      timezone: DEFAULT_AUTOMATION_TIMEZONE,
       targetLanguage: "Hindi",
       targetTone: "Sharp & Conversational",
       highInteractionMode: true,
@@ -111,18 +272,16 @@ export async function getOrCreateAutomationConfig(
     };
   }
 
+  const raw = doc as unknown as Partial<AutomationConfigPlain>;
   return {
     ...(doc as unknown as AutomationConfigPlain),
     collectionId: identity.collectionId,
-    publishPlatforms: normalizePublishPlatforms(
-      (doc as unknown as { publishPlatforms?: unknown }).publishPlatforms,
-      ["facebook"]
-    ),
+    scheduleMode: raw.scheduleMode === "daily_times" ? "daily_times" : "interval",
+    dailyTimes: normalizeDailyTimes(raw.dailyTimes),
+    timezone: normalizeTimezone(raw.timezone),
+    publishPlatforms: normalizePublishPlatforms(raw.publishPlatforms, ["facebook"]),
     autoGenerateReels:
-      typeof (doc as unknown as { autoGenerateReels?: boolean }).autoGenerateReels ===
-      "boolean"
-        ? (doc as unknown as { autoGenerateReels: boolean }).autoGenerateReels
-        : true,
+      typeof raw.autoGenerateReels === "boolean" ? raw.autoGenerateReels : true,
   };
 }
 
@@ -130,7 +289,10 @@ export async function updateAutomationConfig(
   patch: {
     action?: "pause" | "resume" | "stop";
     isEnabled?: boolean;
+    scheduleMode?: AutomationScheduleMode;
     intervalMinutes?: number;
+    dailyTimes?: string[];
+    timezone?: string;
     targetLanguage?: ContentLanguage;
     targetTone?: string;
     highInteractionMode?: boolean;
@@ -180,6 +342,29 @@ export async function updateAutomationConfig(
   }
 
   if (patch.action === "resume") {
+    if (current.scheduleMode === "daily_times" && current.dailyTimes.length > 0) {
+      const nextDailyRun = getNextDailyTimeUtc(
+        current.dailyTimes,
+        current.timezone,
+        new Date()
+      );
+      const resumed = await AutomationConfig.findOneAndUpdate(
+        { key: identity.key },
+        {
+          $set: {
+            collectionId: identity.collectionId,
+            isEnabled: true,
+            stopRequested: false,
+            scheduleMode: "daily_times",
+            nextRunAt: nextDailyRun,
+          },
+        },
+        { new: true, upsert: true }
+      ).lean();
+      ensureSchedulerRunning();
+      return resumed;
+    }
+
     const mins = Math.max(1, current.intervalMinutes || 15);
     const resumed = await AutomationConfig.findOneAndUpdate(
       { key: identity.key },
@@ -188,6 +373,7 @@ export async function updateAutomationConfig(
           collectionId: identity.collectionId,
           isEnabled: true,
           stopRequested: false,
+          scheduleMode: "interval",
           intervalMinutes: mins,
           nextRunAt: new Date(Date.now() + mins * 60 * 1000),
         },
@@ -198,33 +384,79 @@ export async function updateAutomationConfig(
     return resumed;
   }
 
+  const nextScheduleMode: AutomationScheduleMode =
+    patch.scheduleMode === "daily_times" || patch.scheduleMode === "interval"
+      ? patch.scheduleMode
+      : current.scheduleMode;
+
   const nextInterval =
     typeof patch.intervalMinutes === "number"
       ? Math.max(0, Math.min(10080, Math.round(patch.intervalMinutes)))
       : current.intervalMinutes;
 
-  const isEnabled =
-    typeof patch.isEnabled === "boolean"
-      ? patch.isEnabled && nextInterval > 0
-      : typeof patch.intervalMinutes === "number"
-        ? nextInterval > 0
-        : current.isEnabled && nextInterval > 0;
+  const nextDailyTimes =
+    patch.dailyTimes !== undefined
+      ? normalizeDailyTimes(patch.dailyTimes)
+      : current.dailyTimes;
+
+  const nextTimezone =
+    patch.timezone !== undefined
+      ? normalizeTimezone(patch.timezone)
+      : current.timezone;
+
+  let isEnabled = false;
+  if (nextScheduleMode === "daily_times") {
+    isEnabled =
+      typeof patch.isEnabled === "boolean"
+        ? patch.isEnabled && nextDailyTimes.length > 0
+        : patch.dailyTimes !== undefined || patch.scheduleMode === "daily_times"
+          ? nextDailyTimes.length > 0
+          : current.isEnabled && nextDailyTimes.length > 0;
+  } else {
+    isEnabled =
+      typeof patch.isEnabled === "boolean"
+        ? patch.isEnabled && nextInterval > 0
+        : typeof patch.intervalMinutes === "number" || patch.scheduleMode === "interval"
+          ? nextInterval > 0
+          : current.isEnabled && nextInterval > 0;
+  }
 
   let nextRunAt = current.nextRunAt ? new Date(current.nextRunAt) : null;
 
   if (!isEnabled) {
     nextRunAt = null;
+  } else if (nextScheduleMode === "daily_times") {
+    const dailyChanged =
+      patch.scheduleMode !== undefined ||
+      patch.dailyTimes !== undefined ||
+      patch.timezone !== undefined ||
+      patch.isEnabled === true ||
+      !nextRunAt;
+    if (dailyChanged) {
+      nextRunAt = getNextDailyTimeUtc(nextDailyTimes, nextTimezone, new Date());
+    }
   } else if (
-    typeof patch.intervalMinutes === "number" &&
-    patch.intervalMinutes !== current.intervalMinutes
+    patch.scheduleMode !== undefined ||
+    (typeof patch.intervalMinutes === "number" &&
+      patch.intervalMinutes !== current.intervalMinutes) ||
+    patch.isEnabled === true ||
+    !nextRunAt
   ) {
-    nextRunAt = new Date(Date.now() + nextInterval * 60 * 1000);
-  } else if (!nextRunAt) {
     nextRunAt = new Date(Date.now() + nextInterval * 60 * 1000);
   }
 
-  const { action: _ignoredAction, publishPlatforms: rawPlatforms, ...dbPatch } = patch;
+  const {
+    action: _ignoredAction,
+    publishPlatforms: rawPlatforms,
+    dailyTimes: _ignoredDailyTimes,
+    timezone: _ignoredTimezone,
+    scheduleMode: _ignoredMode,
+    ...rawDbPatch
+  } = patch;
   void _ignoredAction;
+  void _ignoredDailyTimes;
+  void _ignoredTimezone;
+  void _ignoredMode;
 
   const normalizedPlatforms =
     rawPlatforms !== undefined
@@ -234,13 +466,19 @@ export async function updateAutomationConfig(
   const updated = await AutomationConfig.findOneAndUpdate(
     { key: identity.key },
     {
-      ...dbPatch,
-      collectionId: identity.collectionId,
-      ...(normalizedPlatforms ? { publishPlatforms: normalizedPlatforms } : {}),
-      intervalMinutes: nextInterval,
-      isEnabled,
-      stopRequested: false,
-      nextRunAt,
+      $setOnInsert: { key: identity.key },
+      $set: {
+        ...rawDbPatch,
+        collectionId: identity.collectionId,
+        ...(normalizedPlatforms ? { publishPlatforms: normalizedPlatforms } : {}),
+        scheduleMode: nextScheduleMode,
+        intervalMinutes: nextInterval,
+        dailyTimes: nextDailyTimes,
+        timezone: nextTimezone,
+        isEnabled,
+        stopRequested: false,
+        nextRunAt,
+      },
     },
     { new: true, upsert: true }
   ).lean();
@@ -257,10 +495,7 @@ export async function recordManualRunTimestamp(
   const identity = await resolveConfigIdentity(collectionId);
   const current = await getOrCreateAutomationConfig(identity.collectionId);
   const now = new Date();
-  const nextRunAt =
-    current.isEnabled && current.intervalMinutes > 0
-      ? new Date(now.getTime() + current.intervalMinutes * 60 * 1000)
-      : null;
+  const nextRunAt = computeNextRunAt(current, now);
 
   await AutomationConfig.findOneAndUpdate(
     { key: identity.key },
@@ -303,9 +538,16 @@ async function checkAndRunSingleCollection(
       {
         key: configKey,
         isEnabled: true,
-        intervalMinutes: { $gt: 0 },
         isRunning: false,
-        $or: [{ nextRunAt: { $lte: now } }, { nextRunAt: null }],
+        $and: [
+          {
+            $or: [
+              { scheduleMode: "daily_times", "dailyTimes.0": { $exists: true } },
+              { intervalMinutes: { $gt: 0 } },
+            ],
+          },
+          { $or: [{ nextRunAt: { $lte: now } }, { nextRunAt: null }] },
+        ],
       },
       { $set: { isRunning: true, stopRequested: false } },
       { new: true }
@@ -339,8 +581,16 @@ async function checkAndRunSingleCollection(
       summary = `Error: ${err instanceof Error ? err.message : "Run failed"}`;
     } finally {
       const finishedAt = new Date();
-      const nextRunAt = new Date(
-        finishedAt.getTime() + Math.max(1, locked.intervalMinutes) * 60 * 1000
+      const nextRunAt = computeNextRunAt(
+        {
+          isEnabled: true,
+          scheduleMode:
+            locked.scheduleMode === "daily_times" ? "daily_times" : "interval",
+          intervalMinutes: locked.intervalMinutes,
+          dailyTimes: locked.dailyTimes,
+          timezone: locked.timezone,
+        },
+        finishedAt
       );
       await AutomationConfig.findOneAndUpdate(
         { key: configKey },

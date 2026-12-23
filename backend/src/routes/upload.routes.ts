@@ -6,6 +6,7 @@ import { Type, type Part } from "@google/genai";
 import { Router } from "express";
 import multer from "multer";
 import {
+  MediaResolution,
   generateStructuredJson,
   generateStructuredJsonMultimodal,
   getGenAIClient,
@@ -26,6 +27,10 @@ import {
   buildYouTubeFormat,
 } from "../shared/platformFormatter";
 import { asyncHandler, sendApiError } from "../utils/apiHelpers";
+import {
+  getStudioJobProgress,
+  setStudioJobProgress,
+} from "../utils/jobProgressStore";
 import { computePostMetrics } from "../utils/readability";
 
 export const uploadRouter = Router();
@@ -145,29 +150,17 @@ function buildSystemInstruction(params: {
 }): string {
   const langRule =
     params.language === "Hindi"
-      ? "Write ALL viewer-facing copy (hookLine, postBody, engagementCta, youtubeTitle, youtubeDescription, alternateHooks) in natural, human Devanagari Hindi (avoid stiff textbook translations). Keep hashtag slugs clean."
+      ? "Write ALL viewer copy in natural spoken Devanagari Hindi (NO stiff textbook phrasing)."
       : params.language === "Hinglish"
-        ? "Write ALL viewer-facing copy in crisp, everyday conversational Hinglish (Roman script, smart creator vibe)."
-        : "Write ALL viewer-facing copy in crisp, natural, punchy human English (zero corporate jargon or AI cliches).";
+        ? "Write ALL viewer copy in crisp conversational Roman Hinglish."
+        : "Write ALL viewer copy in sharp, everyday human English.";
 
   return [
-    `You are an elite social media growth strategist and multimodal creative director optimizing a user-uploaded ${params.mediaType.toUpperCase()} for maximum organic reach across Facebook Page, Instagram (Feed/Reels), and YouTube Shorts.`,
+    `Multimodal growth director packaging this uploaded ${params.mediaType.toUpperCase()} for Facebook, Instagram & YouTube Shorts.`,
     langRule,
     `Tone: ${params.tone}.`,
-    params.voiceContext ? `Brand Voice: ${params.voiceContext}` : "",
-    "RULES:",
-    "- NEVER invent fake facts that contradict the visual media or the user's brief.",
-    "- Facebook hookLine MUST fit under 120 characters to punch above the 'See more' fold.",
-    "- postBody: short 1-2 line paragraphs, mobile-scannable, high dwell time, zero AI slop ('delve', 'unlock', 'game-changer', 'in today's fast-paced world').",
-    "- engagementCta: a genuine question or save/share prompt that sparks real comments.",
-    "- hashtags: 3-5 clean Facebook hashtags with # prefix.",
-    "- instagramHashtags: 12-15 high-reach Instagram niche + broad hashtags with # prefix.",
-    "- instagramAltText: 1 concise English accessibility/SEO description of the visual for Instagram's search algorithm.",
-    "- youtubeTitle: high-CTR title <= 90 chars ending with #Shorts (if video).",
-    "- youtubeDescription: 2-line keyword-rich hook + brief value summary + CTA + 3-5 hashtags.",
-    "- youtubeTags: 10-14 clean YouTube search keyword tags (NO # prefix, combined length <= 450 chars).",
-    "- alternateHooks: 3 genuinely distinct scroll-stopping alternate hooks.",
-    "- visualSummary, detectedHookMoment, coverFrameTip, audioOrPacingTip: practical creator coaching based on what you actually see/hear.",
+    params.voiceContext ? `Brand: ${params.voiceContext}` : "",
+    "RULES: Ground strictly in visual/audio facts. hookLine <=120c curiosity/truth opener; airy \\n\\n postBody; comment-sparking engagementCta; hashtags(4 #tags); instagramHashtags(10 #tags); concise English instagramAltText; youtubeTitle <=80c high-CTR clickable title (#Shorts if video); concise youtubeDescription; youtubeTags(8-10 clean keywords <=350c); 3 distinct alternateHooks; concise coaching for visualSummary, detectedHookMoment, coverFrameTip, audioOrPacingTip.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -188,12 +181,45 @@ async function waitForGeminiFileActive(fileName: string, timeoutMs = 45_000) {
   throw new Error("Timed out waiting for Gemini video processing.");
 }
 
+uploadRouter.get("/analyze", (req, res) => {
+  const jobId = typeof req.query.jobId === "string" ? req.query.jobId : "";
+  if (!jobId) {
+    return res.json({ progress: null });
+  }
+  return res.json({ progress: getStudioJobProgress(jobId) });
+});
+
 uploadRouter.post(
   "/analyze",
   upload.single("file"),
   asyncHandler(async (req: ScopedRequest, res) => {
     const tempFilePath = req.file?.path;
     let uploadedGeminiFileName = "";
+    const activeJobId =
+      typeof req.query.jobId === "string"
+        ? req.query.jobId
+        : typeof req.body?.jobId === "string"
+          ? String(req.body.jobId)
+          : undefined;
+    let currentStep = 0;
+    let currentPct = 10;
+    const pushUploadProgress = (
+      step: number,
+      progressPct: number,
+      message: string,
+      extra?: { done?: boolean; warning?: string; error?: string }
+    ) => {
+      currentStep = step;
+      currentPct = progressPct;
+      setStudioJobProgress(activeJobId, {
+        step,
+        progressPct,
+        message,
+        done: extra?.done ?? false,
+        ...(extra?.warning ? { warning: extra.warning } : {}),
+        ...(extra?.error ? { error: extra.error } : {}),
+      });
+    };
 
     try {
       if (!isGeminiConfigured()) {
@@ -212,6 +238,12 @@ uploadRouter.post(
       const normalizedMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
       const isVideo = ALLOWED_VIDEO_MIMES.has(normalizedMime);
       const mediaType: "image" | "video" = isVideo ? "video" : "image";
+
+      pushUploadProgress(
+        0,
+        15,
+        `Stage 1/4: Ingesting ${mediaType} (${(req.file.size / (1024 * 1024)).toFixed(1)} MB) into storage...`
+      );
 
       const brief = String(req.body?.brief || "").trim();
       const language = sanitizeLanguage(req.body?.language);
@@ -273,19 +305,14 @@ uploadRouter.post(
       });
 
       const userPrompt = [
-        `Analyze this uploaded ${mediaType.toUpperCase()} carefully and create a complete, algorithm-friendly multi-platform publishing package (Facebook Page, Instagram Feed/Reels, YouTube Shorts).`,
-        `Original filename: ${req.file.originalname || "media"}`,
-        `File size: ${(req.file.size / (1024 * 1024)).toFixed(2)} MB`,
+        `Package this ${mediaType.toUpperCase()} (${req.file.originalname || "media"}):`,
         brief
-          ? `Creator brief / context:\n"""\n${brief.slice(0, 2000)}\n"""`
-          : "Creator brief: (No extra brief provided — rely closely on the visual/audio content.)",
-        nicheKeywords.length > 0
-          ? `Preferred niche keywords: ${nicheKeywords.join(", ")}`
-          : "",
-        "Return ONLY valid JSON matching the requested schema.",
+          ? `Brief: ${brief.slice(0, 1200)}`
+          : "Brief: none (rely directly on visuals/audio).",
+        nicheKeywords.length > 0 ? `Keywords: ${nicheKeywords.slice(0, 7).join(", ")}` : "",
       ]
         .filter(Boolean)
-        .join("\n\n");
+        .join("\n");
 
       let analysisMode: "multimodal" | "brief-fallback" = "multimodal";
       let modelUsed: string = AI_MODELS.writerPrimary;
@@ -296,6 +323,11 @@ uploadRouter.post(
         const parts: Part[] = [];
         if (isVideo) {
           if (req.file.size <= 16 * 1024 * 1024) {
+            pushUploadProgress(
+              1,
+              38,
+              "Stage 2/4: Streaming video into Gemini Multimodal Vision..."
+            );
             parts.push({
               inlineData: {
                 mimeType: normalizedMime,
@@ -303,6 +335,11 @@ uploadRouter.post(
               },
             });
           } else {
+            pushUploadProgress(
+              1,
+              32,
+              "Stage 2/4: Uploading HD video to Gemini Files API..."
+            );
             const ai = getGenAIClient();
             const remote = await ai.files.upload({
               file: tempFilePath,
@@ -312,6 +349,11 @@ uploadRouter.post(
               throw new Error("Gemini Files API did not return a valid file URI.");
             }
             uploadedGeminiFileName = remote.name;
+            pushUploadProgress(
+              1,
+              46,
+              "Stage 2/4: Waiting for Gemini video frame indexing..."
+            );
             const activeFile = await waitForGeminiFileActive(remote.name, 45_000);
             parts.push({
               fileData: {
@@ -321,6 +363,11 @@ uploadRouter.post(
             });
           }
         } else {
+          pushUploadProgress(
+            1,
+            40,
+            "Stage 2/4: Analyzing visual mood & hook via Gemini Multimodal..."
+          );
           parts.push({
             inlineData: {
               mimeType: normalizedMime,
@@ -330,6 +377,11 @@ uploadRouter.post(
         }
         parts.push({ text: userPrompt });
 
+        pushUploadProgress(
+          2,
+          64,
+          `Stage 3/4: Writing ${language} copy, Instagram tags & YouTube Shorts SEO...`
+        );
         const result = await generateStructuredJsonMultimodal<UploadOptimizationJson>({
           model: AI_MODELS.triage,
           fallbackModels: [AI_MODELS.writerPrimary, AI_MODELS.writerFallback],
@@ -337,7 +389,11 @@ uploadRouter.post(
           parts,
           responseSchema: UPLOAD_ANALYSIS_SCHEMA,
           temperature: 0.72,
-          maxOutputTokens: 2048,
+          maxOutputTokens: 1350,
+          thinkingBudget: 128,
+          mediaResolution: isVideo
+            ? MediaResolution.MEDIA_RESOLUTION_LOW
+            : MediaResolution.MEDIA_RESOLUTION_MEDIUM,
         });
         parsed = result.data;
         modelUsed = result.modelUsed;
@@ -348,14 +404,21 @@ uploadRouter.post(
             ? `Media stream skipped (${mmErr.message.slice(0, 120)}); generated optimized metadata from your brief & filename.`
             : "Generated optimized metadata from your brief.";
 
+        pushUploadProgress(
+          2,
+          70,
+          "Stage 3/4: Brief-fallback SEO copy generation via Gemini...",
+          { warning: fallbackNote }
+        );
         const textFallback = await generateStructuredJson<UploadOptimizationJson>({
           model: AI_MODELS.writerPrimary,
           fallbackModel: AI_MODELS.writerFallback,
           systemInstruction,
           prompt: userPrompt,
           responseSchema: UPLOAD_ANALYSIS_SCHEMA,
-          temperature: 0.78,
-          maxOutputTokens: 1800,
+          temperature: 0.76,
+          maxOutputTokens: 1250,
+          thinkingBudget: 64,
         });
         parsed = textFallback.data;
         modelUsed = textFallback.modelUsed;
@@ -443,6 +506,12 @@ uploadRouter.post(
         isFavorite: false,
       };
 
+      pushUploadProgress(
+        3,
+        90,
+        "Stage 4/4: Formatting platform metadata & saving Vault draft..."
+      );
+
       const savedPost = isMongoConfigured()
         ? (await GeneratedPost.create(postPayload)).toObject()
         : {
@@ -451,6 +520,15 @@ uploadRouter.post(
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
           };
+
+      pushUploadProgress(
+        4,
+        100,
+        fallbackNote
+          ? "Draft ready (multimodal fallback used)."
+          : "All 3-channel SEO & Draft ready for review!",
+        { done: true, ...(fallbackNote ? { warning: fallbackNote } : {}) }
+      );
 
       return res.json({
         post: savedPost,
@@ -471,6 +549,11 @@ uploadRouter.post(
         savedToDatabase: isMongoConfigured(),
       });
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : "Failed to analyze uploaded media";
+      pushUploadProgress(currentStep, currentPct, errMsg, {
+        done: true,
+        error: errMsg,
+      });
       return sendApiError(res, err, "Failed to analyze uploaded media");
     } finally {
       if (tempFilePath) {

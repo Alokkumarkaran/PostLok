@@ -2,7 +2,29 @@ import { Router } from "express";
 import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
 import type { ScopedRequest } from "../middleware/collectionMiddleware";
 import { BrandVoice } from "../models/BrandVoice";
+import { GeneratedPost } from "../models/GeneratedPost";
 import { asyncHandler } from "../utils/apiHelpers";
+
+const MAX_VOICE_SAMPLE_CHARS = 5_500_000;
+
+function sanitizeVoiceSampleDataUrl(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.length > MAX_VOICE_SAMPLE_CHARS) {
+    throw new Error("Voice sample must be under ~4 MB (10-20 seconds recommended).");
+  }
+  if (!/^data:audio\/[a-z0-9.+-]+(?:;codecs=[^;]+)?;base64,/i.test(trimmed)) {
+    throw new Error("Invalid audio data format for voice sample.");
+  }
+  return trimmed;
+}
+
+function sanitizeAccentColor(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return /^#[0-9a-f]{6}$/i.test(trimmed) ? trimmed : undefined;
+}
 
 export const voicesRouter = Router();
 
@@ -35,6 +57,12 @@ voicesRouter.post(
       bannedWords?: string[] | string;
       defaultLanguage?: "English" | "Hinglish" | "Hindi";
       defaultPlatform?: "facebook" | "instagram" | "linkedin" | "x";
+      narratorVoice?: string;
+      narratorPitch?: "warm" | "natural" | "energetic";
+      voiceSampleDataUrl?: string;
+      voiceSampleName?: string;
+      captionStyle?: "typing" | "pill" | "clean";
+      captionAccentColor?: string;
       isDefault?: boolean;
     };
 
@@ -59,6 +87,18 @@ voicesRouter.post(
       await BrandVoice.updateMany(scope, { $set: { isDefault: false } });
     }
 
+    let cleanSample: string | undefined;
+    try {
+      cleanSample = sanitizeVoiceSampleDataUrl(body.voiceSampleDataUrl);
+    } catch (sampleErr) {
+      return res.status(400).json({
+        error:
+          sampleErr instanceof Error
+            ? sampleErr.message
+            : "Invalid voice sample audio.",
+      });
+    }
+
     const created = await BrandVoice.create({
       ...(collectionId ? { collectionId } : {}),
       name: body.name.trim(),
@@ -68,6 +108,18 @@ voicesRouter.post(
       bannedWords,
       defaultLanguage: body.defaultLanguage || "English",
       defaultPlatform: body.defaultPlatform || "facebook",
+      narratorVoice: body.narratorVoice?.trim() || "auto",
+      narratorPitch:
+        body.narratorPitch === "natural" || body.narratorPitch === "energetic"
+          ? body.narratorPitch
+          : "warm",
+      voiceSampleDataUrl: cleanSample || "",
+      voiceSampleName: body.voiceSampleName?.trim() || "",
+      captionStyle:
+        body.captionStyle === "pill" || body.captionStyle === "clean"
+          ? body.captionStyle
+          : "typing",
+      captionAccentColor: sanitizeAccentColor(body.captionAccentColor) || "#fbbf24",
       isDefault: Boolean(body.isDefault),
     });
 
@@ -108,6 +160,43 @@ voicesRouter.patch(
     if (typeof body.defaultPlatform === "string") {
       patch.defaultPlatform = body.defaultPlatform;
     }
+    if (typeof body.narratorVoice === "string") {
+      patch.narratorVoice = body.narratorVoice.trim() || "auto";
+    }
+    if (
+      body.narratorPitch === "warm" ||
+      body.narratorPitch === "natural" ||
+      body.narratorPitch === "energetic"
+    ) {
+      patch.narratorPitch = body.narratorPitch;
+    }
+    if ("voiceSampleDataUrl" in body) {
+      try {
+        const sanitized = sanitizeVoiceSampleDataUrl(body.voiceSampleDataUrl);
+        if (sanitized !== undefined) patch.voiceSampleDataUrl = sanitized;
+      } catch (sampleErr) {
+        return res.status(400).json({
+          error:
+            sampleErr instanceof Error
+              ? sampleErr.message
+              : "Invalid voice sample audio.",
+        });
+      }
+    }
+    if (typeof body.voiceSampleName === "string") {
+      patch.voiceSampleName = body.voiceSampleName.trim();
+    }
+    if (
+      body.captionStyle === "typing" ||
+      body.captionStyle === "pill" ||
+      body.captionStyle === "clean"
+    ) {
+      patch.captionStyle = body.captionStyle;
+    }
+    const cleanAccent = sanitizeAccentColor(body.captionAccentColor);
+    if (cleanAccent) {
+      patch.captionAccentColor = cleanAccent;
+    }
     if (typeof body.isDefault === "boolean") {
       patch.isDefault = body.isDefault;
       if (body.isDefault) {
@@ -146,6 +235,11 @@ voicesRouter.delete(
     if (!deleted) {
       return res.status(404).json({ error: "Brand voice not found." });
     }
+
+    await GeneratedPost.updateMany(
+      { ...scope, brandVoiceId: deleted._id },
+      { $set: { brandVoiceId: null } }
+    ).catch(() => {});
 
     return res.json({ deleted: true, id });
   })

@@ -1,5 +1,6 @@
 import {
   AI_MODELS,
+  MAX_VIDEO_SCENE_COUNT,
   type AspectRatio,
   type ImageModelId,
   type ImageStyle,
@@ -33,45 +34,40 @@ export function isCloudflareImageConfigured(): boolean {
 function getStyleArtDirection(style: ImageStyle): string {
   switch (style) {
     case "Editorial Photography":
-      return "Modern magazine editorial photography, 35mm lens, shallow depth of field, authentic human texture, dramatic natural rim light";
+      return "Editorial 35mm photography, shallow DOF, authentic textures, dramatic rim lighting";
     case "Bold Minimalist Quote Card":
-      return "Clean minimalist dark obsidian aesthetic, geometric focal centerpiece, sleek modern studio backdrop, generous negative space";
+      return "Dark obsidian minimalist studio aesthetic, clean geometric focal subject, negative space";
     case "Clean Visual Metaphor / Infographic":
-      return "Clever minimalist conceptual visual metaphor, crisp 3D object contrast on matte studio surface, ultra-clean composition";
+      return "Minimalist 3D conceptual visual metaphor, matte studio backdrop, sharp symbolic lighting";
     case "Cinematic Storytelling":
-      return "Atmospheric cinematic film still, warm golden hour vs deep shadow contrast, emotional storytelling framing, anamorphic depth";
+      return "Anamorphic film still, golden-hour highlight vs deep shadow contrast, emotional depth";
     case "Modern Flat Illustration":
-      return "Modern sleek vector editorial illustration, bold refined color palette, clean shapes, high-contrast contemporary tech/lifestyle art";
+      return "Sleek contemporary vector editorial illustration, bold refined palette, crisp geometric shapes";
   }
 }
 
 function getRatioFramingHint(ratio: AspectRatio): string {
   switch (ratio) {
     case "4:5":
-      return "vertical 4:5 mobile social feed portrait framing, strong central focal point";
+      return "4:5 vertical portrait";
     case "9:16":
-      return "tall 9:16 vertical story framing";
+      return "9:16 vertical Reel frame";
     case "16:9":
-      return "wide 16:9 horizontal cinematic framing";
+      return "16:9 wide cinematic frame";
     default:
-      return "balanced 1:1 square social feed framing";
+      return "1:1 square frame";
   }
 }
 
 function buildFinalVisualPrompt(params: GenerateVisualParams): string {
-  const styleCue = getStyleArtDirection(params.imageStyle);
-  const framingCue = getRatioFramingHint(params.aspectRatio);
-
   const parts = [
-    `${styleCue}.`,
-    `Core scene: ${params.imagePrompt.trim()}.`,
-    params.tweakInstruction?.trim()
-      ? `Art-direction adjustment: ${params.tweakInstruction.trim()}.`
-      : "",
+    `${getStyleArtDirection(params.imageStyle)}, ${getRatioFramingHint(params.aspectRatio)}.`,
+    params.imagePrompt.trim(),
+    params.tweakInstruction?.trim() ? `Adjust: ${params.tweakInstruction.trim()}.` : "",
     params.hookContext && params.imageStyle === "Bold Minimalist Quote Card"
-      ? `Inspired by the emotional mood of: "${params.hookContext.slice(0, 80)}".`
+      ? `Mood: "${params.hookContext.slice(0, 64)}".`
       : "",
-    `Composition: ${framingCue}, scroll-stopping visual contrast, modern aesthetic, zero clutter, no watermarks, no deformed hands, no blurry text.`,
+    "High contrast, ultra-clean composition, zero text, no watermarks.",
   ];
 
   return parts.filter(Boolean).join(" ");
@@ -292,23 +288,34 @@ export async function generateStoryboardVisuals(params: {
   aspectRatio?: AspectRatio;
   model?: ImageModelId;
   hookContext?: string;
+  onSceneProgress?: (
+    completedCount: number,
+    totalCount: number,
+    sceneNumber: number,
+    warning?: string
+  ) => void;
 }): Promise<{
   scenes: VideoSceneDTO[];
   modelUsed: string;
   warnings: string[];
 }> {
   const ratio: AspectRatio = params.aspectRatio || "9:16";
-  const targetScenes = params.scenes.slice(0, 5);
+  const targetScenes = params.scenes.slice(0, MAX_VIDEO_SCENE_COUNT);
   const resolvedScenes: VideoSceneDTO[] = new Array(targetScenes.length);
   const warnings: string[] = [];
   let primaryModelUsed: string = params.model || AI_MODELS.imageDefault;
+  let completedCount = 0;
 
   const SCENE_SHOT_CUES = [
-    "Extreme close-up 85mm shallow-DOF opening hook frame, moody dramatic rim light",
-    "Wide 24mm candid environmental scene capturing real human context and tension",
-    "High-contrast minimalist studio conceptual macro metaphor, clean uncluttered dark surface",
-    "Over-the-shoulder dynamic action mid-shot bathed in warm creative light",
-    "Golden-hour uplifting wide hero portrait radiating clarity, confidence, and resolution",
+    "85mm close-up hook, rim light",
+    "24mm wide environmental scene",
+    "Minimalist studio conceptual macro",
+    "Dynamic over-the-shoulder action",
+    "Low-angle high-contrast silhouette",
+    "Overhead editorial flatlay light",
+    "Fluid motion parallax wide frame",
+    "Moody atmospheric backlit portrait",
+    "Golden-hour uplifting hero shot",
   ];
 
   for (let i = 0; i < targetScenes.length; i += 2) {
@@ -319,7 +326,7 @@ export async function generateStoryboardVisuals(params: {
         const shotCue = SCENE_SHOT_CUES[idx % SCENE_SHOT_CUES.length];
         try {
           const visual = await generateVisualForPost({
-            imagePrompt: `${shotCue}. Distinct scene ${idx + 1} of 5: ${scene.imagePrompt}`,
+            imagePrompt: `${shotCue}: ${scene.imagePrompt}`,
             imageStyle: params.imageStyle,
             aspectRatio: ratio,
             model: params.model || AI_MODELS.imageDefault,
@@ -330,10 +337,23 @@ export async function generateStoryboardVisuals(params: {
             ...scene,
             imageUrl: visual.imageUrl,
           };
+          completedCount += 1;
+          params.onSceneProgress?.(
+            completedCount,
+            targetScenes.length,
+            scene.sceneNumber || idx + 1
+          );
         } catch (err) {
           const msg = err instanceof Error ? err.message : "Scene render failed";
           warnings.push(`Scene ${scene.sceneNumber}: ${msg}`);
           resolvedScenes[idx] = { ...scene };
+          completedCount += 1;
+          params.onSceneProgress?.(
+            completedCount,
+            targetScenes.length,
+            scene.sceneNumber || idx + 1,
+            msg
+          );
         }
       })
     );

@@ -9,7 +9,6 @@ import {
   BookmarkPlus,
   Camera,
   CheckCircle2,
-  ExternalLink,
   Eye,
   FileVideo,
   Image as ImageIcon,
@@ -26,7 +25,13 @@ import {
 } from "lucide-react";
 import { ActiveCollectionBadge } from "@frontend/components/collections/ActiveCollectionBadge";
 import { useCollections } from "@frontend/components/collections/CollectionProvider";
+import { useConfirmDelete } from "@frontend/components/layout/ConfirmDeleteProvider";
 import { useToast } from "@frontend/components/layout/ToastProvider";
+import {
+  WorkflowPipeline,
+  type WorkflowNodeItem,
+} from "@frontend/components/shared/WorkflowPipeline";
+import { PublishOutcomesList } from "@frontend/components/shared/PublishOutcomesList";
 import { MobileFeedPreview } from "@frontend/components/studio/MobileFeedPreview";
 import { apiFetch } from "@frontend/lib/apiClient";
 import {
@@ -58,6 +63,7 @@ type EditorTab = "facebook" | "instagram" | "youtube" | "preview";
 
 export default function UploadLabPage() {
   const { toast } = useToast();
+  const { confirmDelete } = useConfirmDelete();
   const { activeCollection, refreshCollections, openEditModal } = useCollections();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -74,6 +80,9 @@ export default function UploadLabPage() {
 
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeStage, setAnalyzeStage] = useState("");
+  const [uploadStep, setUploadStep] = useState<number>(-1); // -1 idle, 0..3 active, 4 done
+  const [uploadPct, setUploadPct] = useState<number>(0);
+  const [uploadError, setUploadError] = useState<string>("");
 
   const [draftPost, setDraftPost] = useState<GeneratedPostDTO | null>(null);
   const [analysis, setAnalysis] = useState<UploadAnalysisDetails | null>(null);
@@ -158,7 +167,7 @@ export default function UploadLabPage() {
     );
   };
 
-  const clearFile = () => {
+  const resetLocalUploadState = () => {
     if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
     setSelectedFile(null);
     setLocalPreviewUrl("");
@@ -166,7 +175,78 @@ export default function UploadLabPage() {
     setDraftPost(null);
     setAnalysis(null);
     setPublishOutcomes(null);
+    setUploadStep(-1);
+    setUploadPct(0);
+    setUploadError("");
+    setAnalyzeStage("");
+    setFallbackNote("");
     if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const performDeleteDraftFromDb = async (postId: string) => {
+    const res = await apiFetch(`/api/vault/${postId}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      toast({
+        title: "Delete failed",
+        description: errData.error || "Could not delete post from database.",
+        kind: "error",
+      });
+      throw new Error(errData.error || "Delete failed");
+    }
+    void refreshCollections();
+    resetLocalUploadState();
+    toast({ title: "Post & media deleted from database", kind: "info" });
+  };
+
+  const clearFile = async () => {
+    if (
+      draftPost &&
+      !draftPost._id.startsWith("temp-") &&
+      draftPost.status !== "posted"
+    ) {
+      confirmDelete({
+        title: "Remove Media & Delete Draft?",
+        description:
+          "Removing this uploaded file will also delete its saved draft and stored media from MongoDB.",
+        itemLabel: hookLine || selectedFile?.name || "Uploaded draft",
+        details: [
+          "Deletes draft post record from MongoDB",
+          "Deletes uploaded media file from server storage",
+        ],
+        confirmLabel: "Remove & Delete",
+        onConfirm: async () => {
+          await performDeleteDraftFromDb(draftPost._id);
+        },
+      });
+      return;
+    }
+    resetLocalUploadState();
+  };
+
+  const handleDeleteFromDb = async () => {
+    if (!draftPost) return;
+    if (draftPost._id.startsWith("temp-")) {
+      resetLocalUploadState();
+      toast({ title: "Draft cleared", kind: "info" });
+      return;
+    }
+    confirmDelete({
+      title: "Delete Uploaded Post from Database?",
+      description:
+        "This permanently removes this post, all generated platform metadata, and the uploaded media file.",
+      itemLabel: hookLine || selectedFile?.name || "Upload Lab post",
+      details: [
+        "Deletes post document from MongoDB",
+        "Deletes uploaded image/video file from storage",
+      ],
+      confirmLabel: "Delete Permanently",
+      onConfirm: async () => {
+        await performDeleteDraftFromDb(draftPost._id);
+      },
+    });
   };
 
   const parseTags = (raw: string, withHash: boolean) =>
@@ -223,24 +303,53 @@ export default function UploadLabPage() {
     setAnalyzing(true);
     setPublishOutcomes(null);
     setFallbackNote("");
-    setAnalyzeStage("Uploading media securely...");
+    setUploadError("");
+    setUploadStep(0);
+    setUploadPct(15);
+    setAnalyzeStage("Uploading media securely to backend storage...");
 
-    const stageTimer1 = setTimeout(
-      () =>
-        setAnalyzeStage(
-          isVideoFile
-            ? "Gemini analyzing video frames, hook moment & pacing..."
-            : "Gemini analyzing image composition, mood & visual hook..."
-        ),
-      1800
-    );
-    const stageTimer2 = setTimeout(
-      () =>
-        setAnalyzeStage(
-          "Crafting algorithm-friendly copy for Facebook, Instagram & YouTube Shorts..."
-        ),
-      5500
-    );
+    const jobId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `upload-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    let curStep = 0;
+    let pollStopped = false;
+    const pollTimer = setInterval(async () => {
+      if (pollStopped) return;
+      try {
+        const pRes = await apiFetch(
+          `/api/upload/analyze?jobId=${encodeURIComponent(jobId)}`
+        );
+        if (!pRes.ok || pollStopped) return;
+        const pData = (await pRes.json()) as {
+          found?: boolean;
+          progress?: {
+            step?: number;
+            progressPct?: number;
+            message?: string;
+            warning?: string;
+          };
+        };
+        if (pData.found && pData.progress && !pollStopped) {
+          if (typeof pData.progress.step === "number") {
+            curStep = Math.max(0, pData.progress.step);
+            setUploadStep(curStep);
+          }
+          if (typeof pData.progress.progressPct === "number") {
+            setUploadPct(pData.progress.progressPct);
+          }
+          if (pData.progress.message) {
+            setAnalyzeStage(pData.progress.message);
+          }
+          if (pData.progress.warning) {
+            setFallbackNote(pData.progress.warning);
+          }
+        }
+      } catch {
+        // Ignore transient poll errors while analyze request is running
+      }
+    }, 650);
 
     try {
       const form = new FormData();
@@ -250,10 +359,13 @@ export default function UploadLabPage() {
       form.append("tone", tone);
       form.append("nicheKeywords", nicheKeywords.trim());
 
-      const res = await apiFetch("/api/upload/analyze", {
-        method: "POST",
-        body: form,
-      });
+      const res = await apiFetch(
+        `/api/upload/analyze?jobId=${encodeURIComponent(jobId)}`,
+        {
+          method: "POST",
+          body: form,
+        }
+      );
       const data = (await res.json()) as {
         post?: GeneratedPostDTO;
         mediaType?: "image" | "video";
@@ -268,6 +380,13 @@ export default function UploadLabPage() {
         throw new Error(data.error || "Failed to analyze media.");
       }
 
+      setUploadStep(4);
+      setUploadPct(100);
+      setAnalyzeStage(
+        data.fallbackNote
+          ? "Draft ready (with multimodal fallback notice)."
+          : "All FB, IG & YouTube Shorts metadata ready for review!"
+      );
       const p = data.post;
       setDraftPost(p);
       setMediaType(data.mediaType || (isVideoFile ? "video" : "image"));
@@ -296,16 +415,19 @@ export default function UploadLabPage() {
         kind: "success",
       });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : "Error";
+      setUploadError(msg);
+      setUploadStep(curStep);
+      setAnalyzeStage(msg);
       toast({
         title: "Analysis failed",
-        description: err instanceof Error ? err.message : "Error",
+        description: msg,
         kind: "error",
       });
     } finally {
-      clearTimeout(stageTimer1);
-      clearTimeout(stageTimer2);
+      pollStopped = true;
+      clearInterval(pollTimer);
       setAnalyzing(false);
-      setAnalyzeStage("");
     }
   };
 
@@ -485,10 +607,104 @@ export default function UploadLabPage() {
         </Link>
       </div>
 
+      {/* Interactive n8n Upload Analysis Flow */}
+      {uploadStep >= 0 ? (
+        <WorkflowPipeline
+          title="Manual Media Packaging Workflow"
+          badgeLabel={isVideoFile ? "Video + Shorts" : "Image + Feed"}
+          progressPct={uploadPct}
+          statusLabel={analyzeStage || "Packaging uploaded media..."}
+          isRunning={analyzing}
+          hasError={Boolean(uploadError)}
+          errorMessage={uploadError || undefined}
+          onRetry={() => void handleAnalyze()}
+          onDismiss={() => {
+            setUploadStep(-1);
+            setUploadError("");
+            setAnalyzeStage("");
+          }}
+          nodes={(
+            [
+              {
+                id: "media",
+                stepNumber: 1,
+                title: "Media Ingest",
+                subtitle: "Store video / image",
+                ioLabel: "File → Local/CDN",
+                edgeLabel: "Media Asset",
+                icon: Upload,
+              },
+              {
+                id: "vision",
+                stepNumber: 2,
+                title: "Gemini Multimodal",
+                subtitle: "Hook & pacing scan",
+                ioLabel: "Frames → Insights",
+                edgeLabel: "Context JSON",
+                icon: Eye,
+              },
+              {
+                id: "seo",
+                stepNumber: 3,
+                title: "3-Channel SEO",
+                subtitle: "FB, IG & YT metadata",
+                ioLabel: "Insights → Copy",
+                edgeLabel: "Copy + Tags",
+                icon: Sparkles,
+              },
+              {
+                id: "draft",
+                stepNumber: 4,
+                title: "Draft Ready",
+                subtitle: "Manual review queue",
+                ioLabel: "Copy → Vault Draft",
+                edgeLabel: "Vault Draft",
+                icon: CheckCircle2,
+              },
+            ] as const
+          ).map((def, idx): WorkflowNodeItem => {
+            const hasErr = Boolean(uploadError);
+            const status = hasErr
+              ? idx < uploadStep
+                ? "completed"
+                : idx === uploadStep
+                  ? "error"
+                  : "pending"
+              : uploadStep >= 4
+                ? idx === 1 && fallbackNote
+                  ? "warning"
+                  : "completed"
+                : idx < uploadStep
+                  ? "completed"
+                  : idx === uploadStep
+                    ? "running"
+                    : "pending";
+            const metric =
+              status === "error"
+                ? "Failed"
+                : status === "warning"
+                  ? "Fallback"
+                  : status === "completed"
+                    ? "Done"
+                    : status === "running"
+                      ? `${Math.max(10, Math.min(99, Math.round(uploadPct)))}%`
+                      : undefined;
+            return {
+              ...def,
+              metric,
+              status,
+              detail: status === "running" ? analyzeStage : def.subtitle,
+              error: status === "error" ? uploadError : undefined,
+              warning: status === "warning" ? fallbackNote : undefined,
+            };
+          })}
+        />
+      ) : null}
+
       {/* Main 2-Column Workspace */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left: Upload + Brief + AI Insights */}
-        <div className="space-y-4 xl:col-span-5">
+        <div className="min-w-0 space-y-4 lg:col-span-5 2xl:col-span-4">
           {/* Dropzone Card */}
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
             <div className="mb-3 flex items-center justify-between">
@@ -498,7 +714,7 @@ export default function UploadLabPage() {
               {selectedFile ? (
                 <button
                   type="button"
-                  onClick={clearFile}
+                  onClick={() => void clearFile()}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-400 hover:underline"
                 >
                   <Trash2 className="h-3 w-3" />
@@ -790,7 +1006,7 @@ export default function UploadLabPage() {
         </div>
 
         {/* Right: Editable All-Platform Package + Preview + Confirm Gate */}
-        <div className="space-y-4 xl:col-span-7">
+        <div className="min-w-0 space-y-4 lg:col-span-7 2xl:col-span-8">
           {!draftPost ? (
             <div className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/40 p-8 text-center">
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/12 text-indigo-400">
@@ -1145,6 +1361,16 @@ export default function UploadLabPage() {
                 <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                   <button
                     type="button"
+                    onClick={() => void handleDeleteFromDb()}
+                    disabled={savingDraft || publishing}
+                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 text-xs font-semibold text-rose-400 transition hover:bg-rose-500/20 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete from DB
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => void handleSaveDraft()}
                     disabled={savingDraft}
                     className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-4 text-xs font-semibold hover:border-indigo-500/40 disabled:opacity-50"
@@ -1168,32 +1394,14 @@ export default function UploadLabPage() {
                   </button>
                 </div>
 
-                {publishOutcomes?.length ? (
-                  <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
-                    {publishOutcomes.map((out) => (
-                      <div
-                        key={out.platform}
-                        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
-                          out.ok
-                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                            : "border-rose-500/30 bg-rose-500/10 text-rose-400"
-                        }`}
-                      >
-                        <span className="font-semibold uppercase">
-                          {out.platform}: {out.ok ? "Published!" : out.error || "Failed"}
-                        </span>
-                        {out.postUrl ? (
-                          <a
-                            href={out.postUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 font-semibold underline"
-                          >
-                            View Post <ExternalLink className="h-3 w-3" />
-                          </a>
-                        ) : null}
-                      </div>
-                    ))}
+                {publishOutcomes?.length ||
+                (draftPost?.publishResults &&
+                  Object.keys(draftPost.publishResults).length > 0) ? (
+                  <div className="border-t border-[var(--border-subtle)] pt-3">
+                    <PublishOutcomesList
+                      publishResults={draftPost?.publishResults}
+                      outcomes={publishOutcomes}
+                    />
                   </div>
                 ) : null}
               </div>

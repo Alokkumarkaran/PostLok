@@ -10,6 +10,12 @@ import { AutomationConfig } from "../models/AutomationConfig";
 import { BrandVoice } from "../models/BrandVoice";
 import { GeneratedPost } from "../models/GeneratedPost";
 import { TrackedSource } from "../models/TrackedSource";
+import {
+  CREDENTIAL_AADS,
+  decryptSecret,
+  encryptSecret,
+  isEncryptedSecret,
+} from "../utils/secretCrypto";
 import type {
   AccountCollectionDTO,
   CollectionPlatformStatusDTO,
@@ -187,8 +193,14 @@ export function buildCredentialsFromCollection(
 ): ResolvedCollectionCredentials {
   const allowEnv = Boolean(col.useEnvFallback);
 
-  const ownFbPageId = col.facebook?.pageId?.trim() || "";
-  const ownFbToken = col.facebook?.pageAccessToken?.trim() || "";
+  const ownFbPageId = decryptSecret(
+    col.facebook?.pageId,
+    CREDENTIAL_AADS.fbPageId
+  );
+  const ownFbToken = decryptSecret(
+    col.facebook?.pageAccessToken,
+    CREDENTIAL_AADS.fbToken
+  );
   const envFbPageId = allowEnv ? process.env.FACEBOOK_PAGE_ID?.trim() || "" : "";
   const envFbToken = allowEnv ? process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim() || "" : "";
 
@@ -201,8 +213,14 @@ export function buildCredentialsFromCollection(
         ? "env"
         : "none";
 
-  const ownIgId = col.instagram?.accountId?.trim() || "";
-  const ownIgToken = col.instagram?.accessToken?.trim() || "";
+  const ownIgId = decryptSecret(
+    col.instagram?.accountId,
+    CREDENTIAL_AADS.igAccountId
+  );
+  const ownIgToken = decryptSecret(
+    col.instagram?.accessToken,
+    CREDENTIAL_AADS.igToken
+  );
   const envIgId = allowEnv ? process.env.INSTAGRAM_ACCOUNT_ID?.trim() || "" : "";
   const envIgToken = allowEnv ? process.env.INSTAGRAM_ACCESS_TOKEN?.trim() || "" : "";
 
@@ -226,9 +244,18 @@ export function buildCredentialsFromCollection(
           ? "linked"
           : "none";
 
-  const ownYtClientId = col.youtube?.clientId?.trim() || "";
-  const ownYtClientSecret = col.youtube?.clientSecret?.trim() || "";
-  const ownYtRefreshToken = col.youtube?.refreshToken?.trim() || "";
+  const ownYtClientId = decryptSecret(
+    col.youtube?.clientId,
+    CREDENTIAL_AADS.ytClientId
+  );
+  const ownYtClientSecret = decryptSecret(
+    col.youtube?.clientSecret,
+    CREDENTIAL_AADS.ytClientSecret
+  );
+  const ownYtRefreshToken = decryptSecret(
+    col.youtube?.refreshToken,
+    CREDENTIAL_AADS.ytRefreshToken
+  );
   const envYtClientId = allowEnv ? process.env.YOUTUBE_CLIENT_ID?.trim() || "" : "";
   const envYtClientSecret = allowEnv ? process.env.YOUTUBE_CLIENT_SECRET?.trim() || "" : "";
   const envYtRefreshToken = allowEnv ? process.env.YOUTUBE_REFRESH_TOKEN?.trim() || "" : "";
@@ -395,7 +422,9 @@ export async function buildCollectionStatsMap(
     AutomationConfig.find({
       $or: [{ collectionId: { $in: ids } }, { key: "default" }],
     })
-      .select("key collectionId isEnabled isRunning intervalMinutes lastRunAt")
+      .select(
+        "key collectionId isEnabled scheduleMode intervalMinutes dailyTimes isRunning lastRunAt"
+      )
       .lean(),
   ]);
 
@@ -422,7 +451,12 @@ export async function buildCollectionStatsMap(
       sourcesCount: s?.total ?? 0,
       activeSourcesCount: s?.active ?? 0,
       voicesCount: v?.total ?? 0,
-      autoPilotEnabled: Boolean(cfg?.isEnabled && (cfg?.intervalMinutes ?? 0) > 0),
+      autoPilotEnabled: Boolean(
+        cfg?.isEnabled &&
+          ((cfg?.scheduleMode === "daily_times" &&
+            (cfg?.dailyTimes?.length ?? 0) > 0) ||
+            (cfg?.intervalMinutes ?? 0) > 0)
+      ),
       autoPilotRunning: Boolean(cfg?.isRunning),
       autoPilotIntervalMinutes: cfg?.intervalMinutes ?? 0,
       lastRunAt: cfg?.lastRunAt ? new Date(cfg.lastRunAt).toISOString() : null,
@@ -430,6 +464,56 @@ export async function buildCollectionStatsMap(
   }
 
   return map;
+}
+
+function hasAnyPlaintextCredential(col: IAccountCollection): boolean {
+  const fields = [
+    col.facebook?.pageId,
+    col.facebook?.pageAccessToken,
+    col.instagram?.accountId,
+    col.instagram?.accessToken,
+    col.youtube?.clientId,
+    col.youtube?.clientSecret,
+    col.youtube?.refreshToken,
+  ];
+  return fields.some((v) => Boolean(v?.trim()) && !isEncryptedSecret(v));
+}
+
+async function encryptLegacyCollectionAtRest(col: IAccountCollection): Promise<void> {
+  if (!hasAnyPlaintextCredential(col)) return;
+  try {
+    await AccountCollection.findByIdAndUpdate(col._id, {
+      $set: {
+        "facebook.pageId": encryptSecret(col.facebook?.pageId, CREDENTIAL_AADS.fbPageId),
+        "facebook.pageAccessToken": encryptSecret(
+          col.facebook?.pageAccessToken,
+          CREDENTIAL_AADS.fbToken
+        ),
+        "instagram.accountId": encryptSecret(
+          col.instagram?.accountId,
+          CREDENTIAL_AADS.igAccountId
+        ),
+        "instagram.accessToken": encryptSecret(
+          col.instagram?.accessToken,
+          CREDENTIAL_AADS.igToken
+        ),
+        "youtube.clientId": encryptSecret(
+          col.youtube?.clientId,
+          CREDENTIAL_AADS.ytClientId
+        ),
+        "youtube.clientSecret": encryptSecret(
+          col.youtube?.clientSecret,
+          CREDENTIAL_AADS.ytClientSecret
+        ),
+        "youtube.refreshToken": encryptSecret(
+          col.youtube?.refreshToken,
+          CREDENTIAL_AADS.ytRefreshToken
+        ),
+      },
+    });
+  } catch {
+    // non-fatal background encryption migration
+  }
 }
 
 export function serializeCollection(
@@ -453,6 +537,7 @@ export function serializeCollection(
         ? col.publishPlatforms
         : ["facebook"],
     platforms: creds.platformStatus,
+    encryptedAtRest: !hasAnyPlaintextCredential(col),
     stats: stats || {
       totalPosts: 0,
       readyPosts: 0,
@@ -524,6 +609,13 @@ export async function listCollectionsWithStats(): Promise<AccountCollectionDTO[]
   const docs = (await AccountCollection.find({})
     .sort({ isDefault: -1, createdAt: 1 })
     .lean()) as unknown as IAccountCollection[];
+
+  // Transparently upgrade any legacy unencrypted credential records in MongoDB to AES-256-GCM
+  for (const d of docs) {
+    if (hasAnyPlaintextCredential(d)) {
+      void encryptLegacyCollectionAtRest(d);
+    }
+  }
 
   const statsMap = await buildCollectionStatsMap(docs);
   return docs.map((d) => serializeCollection(d, statsMap.get(String(d._id))));

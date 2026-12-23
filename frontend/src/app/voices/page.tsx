@@ -1,13 +1,37 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { Check, Edit3, Mic2, Plus, Star, Trash2, X } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Check,
+  Edit3,
+  Mic,
+  Mic2,
+  Plus,
+  Square,
+  Star,
+  Trash2,
+  Upload,
+  Volume2,
+  X,
+} from "lucide-react";
 import { ActiveCollectionBadge } from "@frontend/components/collections/ActiveCollectionBadge";
+import { useConfirmDelete } from "@frontend/components/layout/ConfirmDeleteProvider";
 import { useToast } from "@frontend/components/layout/ToastProvider";
 import {
+  readAudioFileAsDataUrl,
+  startMicRecording,
+  type MicRecorderHandle,
+} from "@frontend/lib/browserAudio";
+import {
+  CAPTION_ACCENT_PRESETS,
+  CAPTION_STYLES,
   LANGUAGES,
+  NARRATOR_PITCH_PRESETS,
+  NARRATOR_VOICE_OPTIONS,
   PLATFORMS,
+  type CaptionStyle,
   type ContentLanguage,
+  type NarratorPitchPreset,
   type SocialPlatform,
 } from "@shared/constants";
 import type { BrandVoiceDTO } from "@shared/types";
@@ -21,6 +45,12 @@ interface VoiceFormState {
   bannedWordsText: string;
   defaultLanguage: ContentLanguage;
   defaultPlatform: SocialPlatform;
+  narratorVoice: string;
+  narratorPitch: NarratorPitchPreset;
+  voiceSampleDataUrl: string;
+  voiceSampleName: string;
+  captionStyle: CaptionStyle;
+  captionAccentColor: string;
   isDefault: boolean;
 }
 
@@ -32,17 +62,26 @@ const EMPTY_FORM: VoiceFormState = {
   bannedWordsText: "",
   defaultLanguage: "English",
   defaultPlatform: "facebook",
+  narratorVoice: "auto",
+  narratorPitch: "warm",
+  voiceSampleDataUrl: "",
+  voiceSampleName: "",
+  captionStyle: "typing",
+  captionAccentColor: "#fbbf24",
   isDefault: false,
 };
 
 export default function VoicesPage() {
   const { toast } = useToast();
+  const { confirmDelete } = useConfirmDelete();
   const [voices, setVoices] = useState<BrandVoiceDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<VoiceFormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [isRecordingSample, setIsRecordingSample] = useState(false);
+  const recorderRef = useRef<MicRecorderHandle | null>(null);
 
   const loadVoices = useCallback(async () => {
     try {
@@ -76,9 +115,75 @@ export default function VoicesPage() {
       bannedWordsText: (v.bannedWords || []).join(", "),
       defaultLanguage: v.defaultLanguage || "English",
       defaultPlatform: v.defaultPlatform || "facebook",
+      narratorVoice: v.narratorVoice || "auto",
+      narratorPitch: v.narratorPitch || "warm",
+      voiceSampleDataUrl: v.voiceSampleDataUrl || "",
+      voiceSampleName: v.voiceSampleName || "",
+      captionStyle: v.captionStyle || "typing",
+      captionAccentColor: v.captionAccentColor || "#fbbf24",
       isDefault: v.isDefault,
     });
     setModalOpen(true);
+  };
+
+  const handleToggleSampleRecording = async () => {
+    if (isRecordingSample) {
+      recorderRef.current?.stop();
+      setIsRecordingSample(false);
+      return;
+    }
+
+    const handle = await startMicRecording({
+      maxDurationMs: 20000,
+      onComplete: (dataUrl) => {
+        setIsRecordingSample(false);
+        setForm((prev) => ({
+          ...prev,
+          voiceSampleDataUrl: dataUrl,
+          voiceSampleName: "Mic Recording (Clone Sample)",
+        }));
+        toast({
+          title: "Voice clone sample captured",
+          description: "Save this Brand Voice to store your sample.",
+          kind: "success",
+        });
+      },
+      onError: (msg) => {
+        setIsRecordingSample(false);
+        toast({ title: "Mic recording failed", description: msg, kind: "error" });
+      },
+    });
+    if (handle) {
+      recorderRef.current = handle;
+      setIsRecordingSample(true);
+    }
+  };
+
+  const handleUploadSampleFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const dataUrl = await readAudioFileAsDataUrl(file);
+      setForm((prev) => ({
+        ...prev,
+        voiceSampleDataUrl: dataUrl,
+        voiceSampleName: file.name,
+      }));
+      toast({
+        title: "Voice sample uploaded",
+        description: `${file.name} attached to this Brand Voice.`,
+        kind: "success",
+      });
+    } catch (err) {
+      toast({
+        title: "Invalid audio file",
+        description: err instanceof Error ? err.message : "Could not read file.",
+        kind: "error",
+      });
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -96,6 +201,12 @@ export default function VoicesPage() {
           .filter(Boolean),
         defaultLanguage: form.defaultLanguage,
         defaultPlatform: form.defaultPlatform,
+        narratorVoice: form.narratorVoice,
+        narratorPitch: form.narratorPitch,
+        voiceSampleDataUrl: form.voiceSampleDataUrl,
+        voiceSampleName: form.voiceSampleName,
+        captionStyle: form.captionStyle,
+        captionAccentColor: form.captionAccentColor,
         isDefault: form.isDefault,
       };
 
@@ -128,11 +239,32 @@ export default function VoicesPage() {
   };
 
   const handleDelete = async (id: string) => {
-    const res = await apiFetch(`/api/voices/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      setVoices((prev) => prev.filter((v) => v._id !== id));
-      toast({ title: "Brand voice deleted", kind: "info" });
-    }
+    const voice = voices.find((v) => v._id === id);
+    confirmDelete({
+      title: "Delete Brand Voice?",
+      description:
+        "This permanently deletes the brand voice preset from MongoDB and unlinks it from existing posts.",
+      itemLabel: voice?.name || "Brand Voice",
+      details: [
+        "Deletes BrandVoice preset from MongoDB",
+        "Clears brandVoiceId references on existing posts",
+      ],
+      confirmLabel: "Delete Voice",
+      onConfirm: async () => {
+        const res = await apiFetch(`/api/voices/${id}`, { method: "DELETE" });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          toast({
+            title: "Delete failed",
+            description: data.error || "Could not delete brand voice.",
+            kind: "error",
+          });
+          throw new Error(data.error || "Delete failed");
+        }
+        setVoices((prev) => prev.filter((v) => v._id !== id));
+        toast({ title: "Brand voice deleted from database", kind: "info" });
+      },
+    });
   };
 
   const handleSetDefault = async (id: string) => {
@@ -172,8 +304,8 @@ export default function VoicesPage() {
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {[1, 2].map((i) => (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+          {[1, 2, 3].map((i) => (
             <div
               key={i}
               className="h-44 animate-pulse rounded-2xl bg-[var(--bg-surface)]"
@@ -188,7 +320,7 @@ export default function VoicesPage() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {voices.map((v) => (
             <div
               key={v._id}
@@ -250,6 +382,22 @@ export default function VoicesPage() {
                   <span className="text-[var(--text-muted)]">
                     {v.targetAudience}
                   </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-[var(--text-secondary)]">
+                    Reel Voice:{" "}
+                  </span>
+                  <span className="text-indigo-400">
+                    {NARRATOR_VOICE_OPTIONS.find(
+                      (opt) => opt.id === (v.narratorVoice || "auto")
+                    )?.label || v.narratorVoice}{" "}
+                    · {v.narratorPitch || "warm"}
+                  </span>
+                  {v.voiceSampleDataUrl ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
+                      <Volume2 className="h-3 w-3" /> Clone Sample Ready
+                    </span>
+                  ) : null}
                 </div>
                 <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
                   {v.toneGuidelines}
@@ -438,6 +586,179 @@ export default function VoicesPage() {
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs text-[var(--text-secondary)]">
+                    Reel Brand Voice Narrator (Free)
+                  </label>
+                  <select
+                    value={form.narratorVoice}
+                    onChange={(e) =>
+                      setForm({ ...form, narratorVoice: e.target.value })
+                    }
+                    className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none"
+                  >
+                    {NARRATOR_VOICE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[var(--text-secondary)]">
+                    Voice Warmth &amp; Cadence
+                  </label>
+                  <select
+                    value={form.narratorPitch}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        narratorPitch: e.target.value as NarratorPitchPreset,
+                      })
+                    }
+                    className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none"
+                  >
+                    {NARRATOR_PITCH_PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Phase 2: Free Local Voice-Cloning Sample & Caption Style Defaults */}
+              <div className="space-y-3 rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
+                      Clone Your Real Voice Sample (Optional · 100% Free via LOCAL_TTS_URL)
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Record or upload a clear 10–15s clip. Used automatically when running{" "}
+                      <code className="text-[10px]">voice-clone-server</code>.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleSampleRecording()}
+                      className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition ${
+                        isRecordingSample
+                          ? "animate-pulse border-rose-500 bg-rose-600 text-white"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-indigo-500/40"
+                      }`}
+                    >
+                      {isRecordingSample ? (
+                        <>
+                          <Square className="h-3 w-3 fill-current" /> Stop
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="h-3 w-3 text-rose-400" /> Record 10s
+                        </>
+                      )}
+                    </button>
+                    <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-semibold hover:border-indigo-500/40">
+                      <Upload className="h-3 w-3 text-indigo-400" /> Upload Audio
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        onChange={handleUploadSampleFile}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {form.voiceSampleDataUrl ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2">
+                    <span className="truncate text-[11px] font-medium text-emerald-300">
+                      {form.voiceSampleName || "Custom Voice Sample"}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <audio
+                        controls
+                        src={form.voiceSampleDataUrl}
+                        className="h-7 max-w-[190px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            voiceSampleDataUrl: "",
+                            voiceSampleName: "",
+                          })
+                        }
+                        title="Remove voice sample"
+                        className="flex h-7 w-7 items-center justify-center rounded-md border border-rose-500/30 text-rose-400 hover:bg-rose-500/15"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">
+                      Default Reel Caption Style
+                    </label>
+                    <select
+                      value={form.captionStyle}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          captionStyle: e.target.value as CaptionStyle,
+                        })
+                      }
+                      className="min-h-[40px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs outline-none"
+                    >
+                      {CAPTION_STYLES.map((cs) => (
+                        <option key={cs.id} value={cs.id}>
+                          {cs.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">
+                      Caption Highlight Pill Color
+                    </label>
+                    <div className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5">
+                      {CAPTION_ACCENT_PRESETS.map((preset) => (
+                        <button
+                          key={preset.hex}
+                          type="button"
+                          title={preset.label}
+                          onClick={() =>
+                            setForm({ ...form, captionAccentColor: preset.hex })
+                          }
+                          className={`h-5 w-5 rounded-full border-2 transition ${
+                            form.captionAccentColor.toLowerCase() ===
+                            preset.hex.toLowerCase()
+                              ? "scale-110 border-white ring-2 ring-indigo-500"
+                              : "border-transparent opacity-80 hover:opacity-100"
+                          }`}
+                          style={{ backgroundColor: preset.hex }}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        value={form.captionAccentColor}
+                        onChange={(e) =>
+                          setForm({ ...form, captionAccentColor: e.target.value })
+                        }
+                        className="ml-auto h-6 w-6 cursor-pointer rounded border-0 bg-transparent p-0"
+                        title="Pick custom hex color"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 

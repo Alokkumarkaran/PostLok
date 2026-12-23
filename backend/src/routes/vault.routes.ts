@@ -3,9 +3,9 @@ import multer from "multer";
 import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
 import type { ScopedRequest } from "../middleware/collectionMiddleware";
 import { GeneratedPost } from "../models/GeneratedPost";
+import { deleteGeneratedPostsAndRelations } from "../services/cleanupService";
 import { FacebookPublishError } from "../services/facebookPublisher";
 import {
-  loadVideoBufferFromUrl,
   normalizePublishPlatforms,
   publishPostToPlatforms,
 } from "../services/multiPlatformPublisher";
@@ -231,19 +231,20 @@ vaultRouter.patch(
 vaultRouter.delete(
   "/:id",
   asyncHandler(async (req: ScopedRequest, res) => {
-    const { id } = req.params;
+    const id = String(req.params.id || "");
     await connectToDatabase();
     const scope = req.collectionId ? { collectionId: req.collectionId } : {};
 
-    const deleted = await GeneratedPost.findOneAndDelete({
-      _id: id,
-      ...scope,
-    }).lean();
-    if (!deleted) {
+    const result = await deleteGeneratedPostsAndRelations({ _id: id }, scope);
+    if (result.deletedCount === 0) {
       return res.status(404).json({ error: "Post not found." });
     }
 
-    return res.json({ deleted: true, id });
+    return res.json({
+      deleted: true,
+      id,
+      removedFilesCount: result.removedFilesCount,
+    });
   })
 );
 
@@ -340,27 +341,24 @@ vaultRouter.post("/:id/publish-video", upload.single("video"), async (req: Scope
       | { buffer: Buffer; filename: string; mimeType: string }
       | undefined;
 
+    const targetUrl = body.videoUrl?.trim() || post.videoUrl?.trim() || "";
     if (req.file) {
       uploadedVideo = {
         buffer: req.file.buffer,
         filename: req.file.originalname || "postlok-reel.mp4",
         mimeType: req.file.mimetype || "video/mp4",
       };
-    } else {
-      const targetUrl = body.videoUrl?.trim() || post.videoUrl?.trim();
-      if (!targetUrl) {
-        return res.status(400).json({
-          error:
-            "No rendered FFmpeg MP4 video found on this post yet. Render the 9:16 Reel first.",
-        });
-      }
-      uploadedVideo = await loadVideoBufferFromUrl(targetUrl);
+    } else if (!targetUrl) {
+      return res.status(400).json({
+        error:
+          "No rendered FFmpeg MP4 video found on this post yet. Render the 9:16 Reel first.",
+      });
     }
 
     const { outcomes, anySucceeded } = await publishPostToPlatforms({
       post,
       platforms,
-      videoUrlOverride: body.videoUrl,
+      videoUrlOverride: targetUrl || undefined,
       uploadedVideo,
     });
 
