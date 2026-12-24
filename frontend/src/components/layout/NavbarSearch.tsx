@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   Loader2,
   Mic2,
+  Radar,
   Search,
   Settings,
   Sparkles,
@@ -59,6 +60,13 @@ const QUICK_ROUTES: QuickRoute[] = [
     subtitle: "Watchlist, Auto-Pilot & run logs",
     keywords: "autopilot agent cron scraper sources",
     icon: Bot,
+  },
+  {
+    href: "/trends",
+    label: "Local Trends Radar",
+    subtitle: "Real-time city buzz & India Trending RSS",
+    keywords: "trends local news rss bihar patna noida delhi india viral",
+    icon: Radar,
   },
   {
     href: "/analytics",
@@ -245,7 +253,7 @@ export function NavbarSearch() {
               ? "Active collection"
               : "Switch to this account collection",
           badge: "Account",
-          color: col.color || "#6366f1",
+          color: col.color || "#14b8a6",
           onSelect: () => {
             switchCollection(col._id);
             closeAll();
@@ -304,7 +312,7 @@ export function NavbarSearch() {
           {query.trim() ? "Search Results" : "Quick Jump"}
         </span>
         {loadingPosts ? (
-          <span className="flex items-center gap-1 text-[10px] text-indigo-400">
+          <span className="flex items-center gap-1 text-[10px] text-teal-400">
             <Loader2 className="h-3 w-3 animate-spin" /> Searching Vault...
           </span>
         ) : query.trim() ? (
@@ -331,19 +339,19 @@ export function NavbarSearch() {
                 onClick={item.onSelect}
                 className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition ${
                   selected
-                    ? "bg-indigo-500/15 ring-1 ring-indigo-500/30"
+                    ? "bg-teal-500/15 ring-1 ring-teal-500/30"
                     : "hover:bg-[var(--bg-subtle)]/75"
                 }`}
               >
                 {item.kind === "collection" ? (
                   <span
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold text-white shadow-sm"
-                    style={{ backgroundColor: item.color || "#6366f1" }}
+                    style={{ backgroundColor: item.color || "#14b8a6" }}
                   >
                     {item.title.slice(0, 2).toUpperCase()}
                   </span>
                 ) : Icon ? (
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-indigo-400">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-teal-400">
                     <Icon className="h-4 w-4" />
                   </div>
                 ) : null}
@@ -366,7 +374,7 @@ export function NavbarSearch() {
                 <ArrowRight
                   className={`h-3.5 w-3.5 shrink-0 transition ${
                     selected
-                      ? "translate-x-0 text-indigo-400 opacity-100"
+                      ? "translate-x-0 text-teal-400 opacity-100"
                       : "-translate-x-1 opacity-0"
                   }`}
                 />
@@ -388,8 +396,8 @@ export function NavbarSearch() {
         <div
           className={`flex h-9 items-center gap-2 rounded-xl border px-3 transition-all ${
             open
-              ? "border-indigo-500/50 bg-[var(--bg-surface)] shadow-[0_0_0_3px_rgba(99,102,241,0.12)]"
-              : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 hover:border-indigo-500/35 hover:bg-[var(--bg-subtle)]/90"
+              ? "border-teal-500/50 bg-[var(--bg-surface)] shadow-[0_0_0_3px_rgba(20,184,166,0.12)]"
+              : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 hover:border-teal-500/35 hover:bg-[var(--bg-subtle)]/90"
           }`}
         >
           <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
@@ -449,7 +457,7 @@ export function NavbarSearch() {
           setTimeout(() => mobileInputRef.current?.focus(), 60);
         }}
         aria-label="Search workspace"
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 text-[var(--text-secondary)] transition hover:border-indigo-500/40 hover:text-[var(--text-primary)] md:hidden"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 text-[var(--text-secondary)] transition hover:border-teal-500/40 hover:text-[var(--text-primary)] md:hidden"
       >
         <Search className="h-4 w-4" />
       </button>
@@ -473,7 +481,7 @@ export function NavbarSearch() {
               className="relative z-10 w-full overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 shadow-2xl backdrop-blur-2xl"
             >
               <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-3.5 py-2.5">
-                <Search className="h-4 w-4 shrink-0 text-indigo-400" />
+                <Search className="h-4 w-4 shrink-0 text-teal-400" />
                 <input
                   ref={mobileInputRef}
                   type="text"

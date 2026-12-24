@@ -40,17 +40,17 @@ import {
   type YouTubeCredentials,
 } from "./youtubePublisher";
 
-export const DEFAULT_COLLECTION_COLOR = "#6366f1";
+export const DEFAULT_COLLECTION_COLOR = "#14b8a6";
 
 export const COLLECTION_COLOR_PALETTE = [
-  "#6366f1", // Indigo
-  "#ec4899", // Pink
+  "#14b8a6", // Cyber Teal (PostLok Primary)
+  "#d97706", // Brushed Copper (PostLok Metallic)
   "#10b981", // Emerald
-  "#f59e0b", // Amber
+  "#f59e0b", // Warm Gold
   "#0ea5e9", // Sky
-  "#8b5cf6", // Violet
+  "#ec4899", // Pink
   "#ef4444", // Rose/Red
-  "#14b8a6", // Teal
+  "#0d9488", // Deep Teal
 ] as const;
 
 declare global {

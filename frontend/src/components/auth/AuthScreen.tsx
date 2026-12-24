@@ -87,7 +87,7 @@ export function AuthLoadingScreen({
     <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[var(--bg-canvas)] px-4 text-[var(--text-primary)]">
       <div
         aria-hidden
-        className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_65%_50%_at_50%_20%,rgba(99,102,241,0.18),transparent)]"
+        className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_65%_50%_at_50%_20%,rgba(20,184,166,0.18),transparent)]"
       />
       <motion.div
         initial={{ opacity: 0, scale: 0.96 }}
@@ -109,7 +109,7 @@ export function AuthLoadingScreen({
             initial={{ x: "-100%" }}
             animate={{ x: "100%" }}
             transition={{ repeat: Infinity, duration: 1.25, ease: "easeInOut" }}
-            className="h-full w-1/2 rounded-full bg-gradient-to-r from-indigo-500 via-violet-500 to-cyan-400"
+            className="h-full w-1/2 rounded-full bg-gradient-to-r from-teal-500 via-emerald-500 to-cyan-400"
           />
         </div>
       </motion.div>
@@ -207,7 +207,7 @@ export function AuthScreen() {
       {/* Ambient Background Glow */}
       <div
         aria-hidden
-        className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(ellipse_75%_55%_at_25%_15%,rgba(99,102,241,0.16),transparent),radial-gradient(ellipse_60%_50%_at_80%_85%,rgba(139,92,246,0.12),transparent)]"
+        className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(ellipse_75%_55%_at_25%_15%,rgba(20,184,166,0.16),transparent),radial-gradient(ellipse_60%_50%_at_80%_85%,rgba(217,119,6,0.12),transparent)]"
       />
 
       {/* Theme Toggle Corner Button */}
@@ -215,12 +215,12 @@ export function AuthScreen() {
         type="button"
         onClick={toggleTheme}
         aria-label="Toggle color theme"
-        className="fixed right-4 top-4 z-30 flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 text-[var(--text-secondary)] shadow-sm backdrop-blur-xl transition hover:border-indigo-500/40 hover:text-[var(--text-primary)]"
+        className="fixed right-4 top-4 z-30 flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 text-[var(--text-secondary)] shadow-sm backdrop-blur-xl transition hover:border-teal-500/40 hover:text-[var(--text-primary)]"
       >
         {theme === "dark" ? (
           <Sun className="h-4 w-4 text-amber-400" />
         ) : (
-          <Moon className="h-4 w-4 text-indigo-500" />
+          <Moon className="h-4 w-4 text-teal-500" />
         )}
       </button>
 
@@ -239,7 +239,7 @@ export function AuthScreen() {
         </div>
 
         <div className="my-auto max-w-lg space-y-7 py-8">
-          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-1 text-xs font-semibold text-indigo-500 dark:text-indigo-300">
+          <div className="inline-flex items-center gap-2 rounded-full border border-teal-500/30 bg-teal-500/10 px-3.5 py-1 text-xs font-semibold text-teal-500 dark:text-teal-300">
             <ShieldCheck className="h-3.5 w-3.5" />
             Protected Workspace Access
           </div>
@@ -280,7 +280,7 @@ export function AuthScreen() {
                   key={item.title}
                   className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/75 p-4"
                 >
-                  <Icon className="mb-2 h-4 w-4 text-indigo-400" />
+                  <Icon className="mb-2 h-4 w-4 text-teal-400" />
                   <p className="text-xs font-semibold text-[var(--text-primary)]">
                     {item.title}
                   </p>
@@ -376,7 +376,7 @@ export function AuthScreen() {
           ) : null}
 
           {hasUsers === false && mode === "register" ? (
-            <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-400">
+            <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-teal-500/30 bg-teal-500/10 p-3 text-xs text-teal-400">
               <Sparkles className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
                 Fresh workspace detected — the first registered account automatically receives Workspace Admin access.
@@ -409,7 +409,7 @@ export function AuthScreen() {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Alok Kumar"
-                    className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 pl-10 pr-3.5 text-sm text-[var(--text-primary)] outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                    className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 pl-10 pr-3.5 text-sm text-[var(--text-primary)] outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
                   />
                 </div>
               </div>
@@ -428,7 +428,7 @@ export function AuthScreen() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@domain.com"
-                  className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 pl-10 pr-3.5 text-sm text-[var(--text-primary)] outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                  className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 pl-10 pr-3.5 text-sm text-[var(--text-primary)] outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
                 />
               </div>
             </div>
@@ -450,7 +450,7 @@ export function AuthScreen() {
                   placeholder={
                     mode === "login" ? "Enter your password" : "Min. 8 characters"
                   }
-                  className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 pl-10 pr-11 text-sm text-[var(--text-primary)] outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                  className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 pl-10 pr-11 text-sm text-[var(--text-primary)] outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
                 />
                 <button
                   type="button"
@@ -529,7 +529,7 @@ export function AuthScreen() {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter password"
-                    className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 pl-10 pr-3.5 text-sm text-[var(--text-primary)] outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
+                    className="min-h-[46px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 pl-10 pr-3.5 text-sm text-[var(--text-primary)] outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
                   />
                 </div>
               </div>
@@ -538,7 +538,7 @@ export function AuthScreen() {
             <button
               type="submit"
               disabled={submitting}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-60"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 px-4 text-sm font-semibold text-white shadow-lg shadow-teal-500/25 transition hover:from-teal-500 hover:to-emerald-500 disabled:opacity-60"
             >
               {submitting ? (
                 <>
@@ -565,7 +565,7 @@ export function AuthScreen() {
               onClick={() =>
                 switchMode(mode === "login" ? "register" : "login")
               }
-              className="font-semibold text-indigo-400 hover:underline"
+              className="font-semibold text-teal-400 hover:underline"
             >
               {mode === "login" ? "Create Account" : "Sign In"}
             </button>

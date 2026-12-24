@@ -1300,10 +1300,16 @@ async function extractViaFreeWebReader(
   url: string,
   platform: WatchlistPlatform
 ): Promise<ExtractedSinglePost> {
+  if (/^https?:\/\/news\.google\.com\/rss\/articles\//i.test(url)) {
+    throw new Error(
+      "Google News RSS wrapper links cannot be scraped directly. Keep the headline text in 'From Idea' or open the publisher article link first."
+    );
+  }
+
   const readerUrl = `https://r.jina.ai/${url}`;
   const res = await fetch(readerUrl, {
     headers: { Accept: "text/plain" },
-    signal: AbortSignal.timeout(18000),
+    signal: AbortSignal.timeout(14000),
   });
   if (!res.ok) {
     throw new Error(`Could not fetch public page (${res.status}).`);
@@ -1324,42 +1330,46 @@ async function extractViaFreeWebReader(
   }
 
   if (isGeminiConfigured()) {
-    const schema = {
-      type: Type.OBJECT,
-      properties: {
-        title: { type: Type.STRING },
-        authorName: { type: Type.STRING },
-        postText: { type: Type.STRING },
-      },
-      required: ["postText"],
-    };
-
-    const { data } = await generateStructuredJson<{
-      title?: string;
-      authorName?: string;
-      postText: string;
-    }>({
-      model: AI_MODELS.triage,
-      fallbackModel: AI_MODELS.writerFallback,
-      systemInstruction:
-        "Extract ONLY main post/article body from webpage markdown; drop nav/cookies/login banners.",
-      prompt: `${url}\n${compactWebMarkdown(markdown, 2600)}`,
-      responseSchema: schema,
-      temperature: 0.1,
-      maxOutputTokens: 850,
-      thinkingBudget: 0,
-    });
-
-    if (data.postText?.trim()) {
-      return {
-        platform,
-        url,
-        title: data.title?.trim() || undefined,
-        authorName: data.authorName?.trim() || undefined,
-        text: data.postText.trim(),
-        provider: "free-web-reader",
-        metrics: { likes: 0, comments: 0, shares: 0, views: 0 },
+    try {
+      const schema = {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          authorName: { type: Type.STRING },
+          postText: { type: Type.STRING },
+        },
+        required: ["postText"],
       };
+
+      const { data } = await generateStructuredJson<{
+        title?: string;
+        authorName?: string;
+        postText: string;
+      }>({
+        model: AI_MODELS.triage,
+        fallbackModel: AI_MODELS.writerFallback,
+        systemInstruction:
+          "Extract ONLY main post/article body from webpage markdown; drop nav/cookies/login banners.",
+        prompt: `${url}\n${compactWebMarkdown(markdown, 2600)}`,
+        responseSchema: schema,
+        temperature: 0.1,
+        maxOutputTokens: 850,
+        thinkingBudget: 0,
+      });
+
+      if (data.postText?.trim()) {
+        return {
+          platform,
+          url,
+          title: data.title?.trim() || undefined,
+          authorName: data.authorName?.trim() || undefined,
+          text: data.postText.trim(),
+          provider: "free-web-reader",
+          metrics: { likes: 0, comments: 0, shares: 0, views: 0 },
+        };
+      }
+    } catch {
+      // Fall back quickly to raw markdown text instead of stalling pipeline
     }
   }
 

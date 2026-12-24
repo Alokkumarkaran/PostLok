@@ -139,7 +139,7 @@ export default function CollectionsPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
-            <Layers className="h-5 w-5 text-indigo-400" />
+            <Layers className="h-5 w-5 text-teal-400" />
             Account Collections (Multi-Brand Hub)
           </h1>
           <p className="text-xs text-[var(--text-secondary)] sm:text-sm">
@@ -150,7 +150,7 @@ export default function CollectionsPage() {
           <button
             type="button"
             onClick={() => void refreshCollections()}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold hover:border-indigo-500/40"
+            className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold hover:border-teal-500/40"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh
@@ -158,7 +158,7 @@ export default function CollectionsPage() {
           <button
             type="button"
             onClick={openCreateModal}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white shadow-md shadow-indigo-500/20 transition hover:bg-indigo-500"
+            className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-teal-600 px-4 text-xs font-semibold text-white shadow-md shadow-teal-500/20 transition hover:bg-teal-500"
           >
             <Plus className="h-4 w-4" />
             New Collection
@@ -184,7 +184,7 @@ export default function CollectionsPage() {
         </div>
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
           <p className="text-[11px] text-[var(--text-muted)]">Active Auto-Pilots</p>
-          <p className="mt-1 font-display text-2xl font-bold text-indigo-400">
+          <p className="mt-1 font-display text-2xl font-bold text-teal-400">
             {totalAutoPilots}
           </p>
           <p className="text-[11px] text-[var(--text-muted)]">Running independently</p>
@@ -201,7 +201,7 @@ export default function CollectionsPage() {
         {collections.map((col, idx) => {
           const isActive = activeCollection?._id === col._id;
           const vRes = verifyMap[col._id];
-          const color = col.color || "#6366f1";
+          const color = col.color || "#14b8a6";
 
           return (
             <motion.div
@@ -211,8 +211,8 @@ export default function CollectionsPage() {
               transition={{ duration: 0.22, delay: idx * 0.04 }}
               className={`relative overflow-hidden rounded-2xl border bg-[var(--bg-surface)] p-5 shadow-sm transition ${
                 isActive
-                  ? "border-indigo-500/50 ring-1 ring-indigo-500/25"
-                  : "border-[var(--border-subtle)] hover:border-indigo-500/35"
+                  ? "border-teal-500/50 ring-1 ring-teal-500/25"
+                  : "border-[var(--border-subtle)] hover:border-teal-500/35"
               }`}
             >
               {/* Brand Color Accent Bar */}
@@ -240,7 +240,7 @@ export default function CollectionsPage() {
                         </span>
                       ) : null}
                       {isActive ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-400">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-400">
                           <Check className="h-3 w-3" /> Active
                         </span>
                       ) : null}
@@ -300,7 +300,7 @@ export default function CollectionsPage() {
               ) : null}
 
               {/* Platform Connection Pills */}
-              <div className="mt-4 grid grid-cols-3 gap-2">
+              <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {(
                   [
                     {
@@ -370,7 +370,7 @@ export default function CollectionsPage() {
               </div>
 
               {/* Isolated Collection Stats */}
-              <div className="mt-3.5 grid grid-cols-4 gap-2 rounded-xl bg-[var(--bg-subtle)]/45 p-2.5 text-center">
+              <div className="mt-3.5 grid grid-cols-2 gap-2 rounded-xl bg-[var(--bg-subtle)]/45 p-2.5 text-center sm:grid-cols-4">
                 <div>
                   <p className="font-display text-sm font-bold">{col.stats.totalPosts}</p>
                   <p className="text-[10px] text-[var(--text-muted)]">Posts</p>
@@ -398,7 +398,7 @@ export default function CollectionsPage() {
                     type="button"
                     onClick={() => void handleVerify(col)}
                     disabled={verifyingId === col._id}
-                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-indigo-500/40 hover:text-[var(--text-primary)] disabled:opacity-50"
+                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-teal-500/40 hover:text-[var(--text-primary)] disabled:opacity-50"
                   >
                     {verifyingId === col._id ? (
                       <Loader2 className="h-3 w-3 animate-spin" />
@@ -413,9 +413,9 @@ export default function CollectionsPage() {
                       switchCollection(col._id, { silent: isActive });
                       router.push("/studio");
                     }}
-                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-indigo-500/40 hover:text-[var(--text-primary)]"
+                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-teal-500/40 hover:text-[var(--text-primary)]"
                   >
-                    <Sparkles className="h-3 w-3 text-indigo-400" />
+                    <Sparkles className="h-3 w-3 text-teal-400" />
                     Studio
                   </button>
                   <button
@@ -424,9 +424,9 @@ export default function CollectionsPage() {
                       switchCollection(col._id, { silent: isActive });
                       router.push("/agent");
                     }}
-                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-indigo-500/40 hover:text-[var(--text-primary)]"
+                    className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] px-3 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-teal-500/40 hover:text-[var(--text-primary)]"
                   >
-                    <Bot className="h-3 w-3 text-violet-400" />
+                    <Bot className="h-3 w-3 text-amber-400" />
                     Automate
                   </button>
                 </div>
@@ -437,7 +437,7 @@ export default function CollectionsPage() {
                     switchCollection(col._id, { silent: isActive });
                     router.push("/dashboard");
                   }}
-                  className="flex min-h-[36px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
+                  className="flex min-h-[36px] items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 text-[11px] font-semibold text-white transition hover:bg-teal-500"
                 >
                   {isActive ? "Open Dashboard" : "Switch & Open"}
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -451,9 +451,9 @@ export default function CollectionsPage() {
         <button
           type="button"
           onClick={openCreateModal}
-          className="flex min-h-[240px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/40 p-6 text-center transition hover:border-indigo-500/50 hover:bg-indigo-500/5"
+          className="flex min-h-[240px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/40 p-6 text-center transition hover:border-teal-500/50 hover:bg-teal-500/5"
         >
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-500/15 text-teal-400">
             <Plus className="h-6 w-6" />
           </div>
           <div>

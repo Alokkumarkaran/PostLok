@@ -133,9 +133,9 @@ export function WatchlistManager({
         <button
           type="button"
           onClick={() => setModalOpen(true)}
-          className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/80 px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-indigo-500/40"
+          className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/80 px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-teal-500/40"
         >
-          <Plus className="h-4 w-4 text-indigo-400" />
+          <Plus className="h-4 w-4 text-teal-400" />
           Add 1 or More Sources
         </button>
       </div>
@@ -154,7 +154,7 @@ export function WatchlistManager({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-md bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-indigo-400">
+                    <span className="rounded-md bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-teal-400">
                       {src.platform}
                     </span>
                     <span className="truncate text-sm font-semibold text-[var(--text-primary)]">
@@ -193,11 +193,11 @@ export function WatchlistManager({
                     title="Scan this source now"
                     disabled={runningSourceId === src._id}
                     onClick={() => onRunSource(src._id)}
-                    className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition hover:border-indigo-500/40 hover:text-[var(--text-primary)] disabled:opacity-50"
+                    className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition hover:border-teal-500/40 hover:text-[var(--text-primary)] disabled:opacity-50"
                   >
                     <RefreshCw
                       className={`h-3.5 w-3.5 ${
-                        runningSourceId === src._id ? "animate-spin text-indigo-400" : ""
+                        runningSourceId === src._id ? "animate-spin text-teal-400" : ""
                       }`}
                     />
                   </button>
@@ -221,7 +221,7 @@ export function WatchlistManager({
                       onChange={(e) =>
                         onUpdateSource(src._id, { autoRewrite: e.target.checked })
                       }
-                      className="h-4 w-4 accent-indigo-600"
+                      className="h-4 w-4 accent-teal-600"
                     />
                     <span className="text-[var(--text-secondary)]">Auto-Rewrite</span>
                   </label>
@@ -233,7 +233,7 @@ export function WatchlistManager({
                       onChange={(e) =>
                         onUpdateSource(src._id, { autoPublish: e.target.checked })
                       }
-                      className="h-4 w-4 accent-indigo-600"
+                      className="h-4 w-4 accent-teal-600"
                     />
                     <span className="text-[var(--text-secondary)]">
                       Auto-Post (FB / IG / YT)
@@ -273,7 +273,7 @@ export function WatchlistManager({
                         minWorthinessScore: Number(e.target.value),
                       })
                     }
-                    className="w-full accent-indigo-600"
+                    className="w-full accent-teal-600"
                   />
                 </div>
               </div>
@@ -309,7 +309,7 @@ export function WatchlistManager({
                     : "text-[var(--text-secondary)]"
                 }`}
               >
-                <Layers className="h-3.5 w-3.5 text-indigo-400" />
+                <Layers className="h-3.5 w-3.5 text-teal-400" />
                 Bulk Add (1 or More)
               </button>
               <button
@@ -349,7 +349,7 @@ export function WatchlistManager({
                                 : preset.url
                           )
                         }
-                        className="min-h-[34px] rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 text-[11px] font-medium text-indigo-400 transition hover:bg-indigo-500/20"
+                        className="min-h-[34px] rounded-full border border-teal-500/30 bg-teal-500/10 px-2.5 text-[11px] font-medium text-teal-400 transition hover:bg-teal-500/20"
                       >
                         {preset.label}
                       </button>
@@ -361,7 +361,7 @@ export function WatchlistManager({
                     value={bulkUrlsText}
                     onChange={(e) => setBulkUrlsText(e.target.value)}
                     placeholder={`https://www.youtube.com/@AliAbdaal\nhttps://bsky.app/profile/karpathy.bsky.social\nhttps://www.reddit.com/r/Entrepreneur`}
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 p-3 text-xs leading-relaxed outline-none focus:border-indigo-500"
+                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 p-3 text-xs leading-relaxed outline-none focus:border-teal-500"
                   />
                   <p className="text-[11px] text-[var(--text-muted)]">
                     100% Free live feeds: YouTube channels, Bluesky profiles, Reddit communities, Substack/RSS feeds.
@@ -379,7 +379,7 @@ export function WatchlistManager({
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         placeholder="e.g. Ali Abdaal"
-                        className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                        className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                       />
                     </div>
                     <div>
@@ -391,7 +391,7 @@ export function WatchlistManager({
                         onChange={(e) =>
                           setPlatform(e.target.value as WatchlistPlatform)
                         }
-                        className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm capitalize outline-none focus:border-indigo-500"
+                        className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm capitalize outline-none focus:border-teal-500"
                       >
                         {WATCHLIST_PLATFORMS.map((p) => (
                           <option key={p} value={p}>
@@ -411,7 +411,7 @@ export function WatchlistManager({
                       value={profileUrl}
                       onChange={(e) => setProfileUrl(e.target.value)}
                       placeholder="https://www.youtube.com/@handle or https://bsky.app/profile/..."
-                      className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                      className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                     />
                   </div>
 
@@ -424,7 +424,7 @@ export function WatchlistManager({
                         value={handle}
                         onChange={(e) => setHandle(e.target.value)}
                         placeholder="@handle"
-                        className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                        className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                       />
                     </div>
                     <div>
@@ -453,7 +453,7 @@ export function WatchlistManager({
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
                     placeholder="Creator Growth, AI, Business"
-                    className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                    className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                   />
                 </div>
                 <div>
@@ -467,7 +467,7 @@ export function WatchlistManager({
                     step={5}
                     value={minScore}
                     onChange={(e) => setMinScore(Number(e.target.value))}
-                    className="mt-3 w-full accent-indigo-600"
+                    className="mt-3 w-full accent-teal-600"
                   />
                 </div>
               </div>
@@ -478,7 +478,7 @@ export function WatchlistManager({
                     type="checkbox"
                     checked={autoRewrite}
                     onChange={(e) => setAutoRewrite(e.target.checked)}
-                    className="h-4 w-4 accent-indigo-600"
+                    className="h-4 w-4 accent-teal-600"
                   />
                   Auto-Rewrite top posts
                 </label>
@@ -487,7 +487,7 @@ export function WatchlistManager({
                     type="checkbox"
                     checked={autoPublish}
                     onChange={(e) => setAutoPublish(e.target.checked)}
-                    className="h-4 w-4 accent-indigo-600"
+                    className="h-4 w-4 accent-teal-600"
                   />
                   Auto-Post directly to selected platforms
                 </label>
@@ -517,7 +517,7 @@ export function WatchlistManager({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="min-h-[44px] rounded-xl bg-indigo-600 px-5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                  className="min-h-[44px] rounded-xl bg-teal-600 px-5 text-xs font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
                 >
                   {submitting
                     ? "Saving..."

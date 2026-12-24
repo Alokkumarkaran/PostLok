@@ -66,7 +66,7 @@ export function PostEditor({
     <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-sm sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-indigo-400">
+          <span className="text-xs font-semibold uppercase tracking-wider text-teal-400">
             {post.frameworkUsed}
           </span>
           <p className="text-xs text-[var(--text-muted)]">
@@ -77,7 +77,7 @@ export function PostEditor({
         <button
           type="button"
           onClick={onCopyFullPost}
-          className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-indigo-500/40"
+          className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-teal-500/40"
         >
           {copied ? (
             <>
@@ -101,7 +101,7 @@ export function PostEditor({
           onClick={() => {
             setShowAlternateHooks((s) => !s);
           }}
-          className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 text-xs font-semibold text-indigo-500 transition hover:bg-indigo-500/20 dark:text-indigo-300"
+          className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-teal-500/30 bg-teal-500/10 px-3 text-xs font-semibold text-teal-500 transition hover:bg-teal-500/20 dark:text-teal-300"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Swap Hook ({post.alternateHooks?.length || 0})
@@ -150,16 +150,16 @@ export function PostEditor({
 
       {/* Alternate Hooks Drawer */}
       {showAlternateHooks ? (
-        <div className="space-y-2 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-3">
+        <div className="space-y-2 rounded-xl border border-teal-500/25 bg-teal-500/5 p-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-indigo-400">
+            <span className="text-xs font-semibold text-teal-400">
               Click an alternate hook to swap instantly
             </span>
             <button
               type="button"
               disabled={isRefining}
               onClick={() => onRefine("swap_hook")}
-              className="flex items-center gap-1 text-xs font-medium text-indigo-400 hover:underline"
+              className="flex items-center gap-1 text-xs font-medium text-teal-400 hover:underline"
             >
               <Sparkles className="h-3 w-3" />
               Generate 3 fresh hooks
@@ -174,7 +174,7 @@ export function PostEditor({
                   onUpdateFields({ hookLine: hook });
                   setShowAlternateHooks(false);
                 }}
-                className="block min-h-[44px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-left text-xs text-[var(--text-primary)] transition hover:border-indigo-500/50"
+                className="block min-h-[44px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-left text-xs text-[var(--text-primary)] transition hover:border-teal-500/50"
               >
                 {hook}
               </button>
@@ -204,7 +204,7 @@ export function PostEditor({
           rows={2}
           value={post.hookLine}
           onChange={(e) => onUpdateFields({ hookLine: e.target.value })}
-          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 p-3 text-sm font-medium text-[var(--text-primary)] outline-none focus:border-indigo-500"
+          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 p-3 text-sm font-medium text-[var(--text-primary)] outline-none focus:border-teal-500"
         />
         <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
           <div
@@ -227,7 +227,7 @@ export function PostEditor({
           rows={8}
           value={post.postBody}
           onChange={(e) => onUpdateFields({ postBody: e.target.value })}
-          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 p-3 text-sm leading-relaxed text-[var(--text-primary)] outline-none focus:border-indigo-500"
+          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 p-3 text-sm leading-relaxed text-[var(--text-primary)] outline-none focus:border-teal-500"
         />
       </div>
 
@@ -241,7 +241,7 @@ export function PostEditor({
             type="text"
             value={post.engagementCta}
             onChange={(e) => onUpdateFields({ engagementCta: e.target.value })}
-            className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3 text-sm text-[var(--text-primary)] outline-none focus:border-indigo-500"
+            className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3 text-sm text-[var(--text-primary)] outline-none focus:border-teal-500"
           />
         </div>
         <div>
@@ -259,7 +259,7 @@ export function PostEditor({
                   .filter(Boolean),
               })
             }
-            className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3 text-sm text-[var(--text-primary)] outline-none focus:border-indigo-500"
+            className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3 text-sm text-[var(--text-primary)] outline-none focus:border-teal-500"
           />
         </div>
       </div>
@@ -300,7 +300,7 @@ export function PostEditor({
                       }).hashtags,
                     })
                   }
-                  className="text-[11px] font-medium text-indigo-400 hover:underline"
+                  className="text-[11px] font-medium text-teal-400 hover:underline"
                 >
                   Auto-fill IG Tags
                 </button>

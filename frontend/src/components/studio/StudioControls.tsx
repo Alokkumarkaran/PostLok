@@ -114,7 +114,7 @@ export function StudioControls({
           onClick={() => onChange({ mode: "url" })}
           className={`flex min-h-[42px] items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition sm:text-sm ${
             value.mode === "url"
-              ? "bg-[var(--bg-surface)] text-indigo-400 shadow-sm"
+              ? "bg-[var(--bg-surface)] text-teal-400 shadow-sm"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
@@ -136,7 +136,7 @@ export function StudioControls({
               onClick={() => onChange({ language: lang as ContentLanguage })}
               className={`min-h-[42px] rounded-xl border text-xs font-semibold transition ${
                 value.language === lang
-                  ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-500 dark:text-indigo-300"
+                  ? "border-teal-500/50 bg-teal-500/15 text-teal-500 dark:text-teal-300"
                   : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/55 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -166,14 +166,14 @@ export function StudioControls({
                 value={value.postUrl || ""}
                 onChange={(e) => onChange({ postUrl: e.target.value })}
                 placeholder="https://youtube.com/watch?v=... or https://x.com/.../status/..."
-                className="min-h-[44px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-indigo-500 sm:text-sm"
+                className="min-h-[44px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-teal-500 sm:text-sm"
               />
               {onExtractUrl ? (
                 <button
                   type="button"
                   disabled={isExtractingUrl || !value.postUrl?.trim()}
                   onClick={() => onExtractUrl(value.postUrl!.trim())}
-                  className="flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/12 px-3.5 text-xs font-semibold text-indigo-400 transition hover:bg-indigo-500/20 disabled:opacity-50"
+                  className="flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-teal-500/40 bg-teal-500/12 px-3.5 text-xs font-semibold text-teal-400 transition hover:bg-teal-500/20 disabled:opacity-50"
                 >
                   {isExtractingUrl ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -223,7 +223,7 @@ export function StudioControls({
               value={value.inputRaw}
               onChange={(e) => onChange({ inputRaw: e.target.value })}
               placeholder="Click 'Analyze Link' to preview the extracted post/transcript first, or click Generate below to extract + analyze + rewrite + build 9:16 Reel automatically..."
-              className="w-full resize-y rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 p-3 text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-indigo-500"
+              className="w-full resize-y rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 p-3 text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-teal-500"
             />
           </div>
         </div>
@@ -249,7 +249,7 @@ export function StudioControls({
                   onClick={() =>
                     onChange({ inputRaw: idea.text, language: idea.language })
                   }
-                  className="min-h-[34px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-2.5 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-indigo-500/40 hover:text-[var(--text-primary)]"
+                  className="min-h-[34px] rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-2.5 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-teal-500/40 hover:text-[var(--text-primary)]"
                 >
                   + {idea.label}
                 </button>
@@ -266,7 +266,7 @@ export function StudioControls({
                 ? "Write a rough thought in Hindi or English... PostLok turns it into an engaging scroll-stop post & Reel."
                 : "Paste any post or news snippet here. PostLok strips the structure and crafts a 100% original human post..."
             }
-            className="w-full resize-y rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 p-3.5 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-indigo-500"
+            className="w-full resize-y rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 p-3.5 text-sm leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none transition focus:border-teal-500"
           />
         </div>
       )}
@@ -276,7 +276,7 @@ export function StudioControls({
         type="button"
         disabled={isGenerating || !canSubmit}
         onClick={onSubmit}
-        className="mb-3.5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 text-sm font-semibold text-white shadow-md shadow-indigo-500/20 transition hover:from-indigo-500 hover:to-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+        className="mb-3.5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 px-4 text-sm font-semibold text-white shadow-md shadow-teal-500/20 transition hover:from-teal-500 hover:to-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
       >
         <Sparkles className="h-4 w-4" />
         {isGenerating
@@ -290,10 +290,10 @@ export function StudioControls({
       <button
         type="button"
         onClick={() => setAdvancedOpen((o) => !o)}
-        className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/45 px-3.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-indigo-500/30"
+        className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/45 px-3.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-teal-500/30"
       >
         <span className="flex min-w-0 items-center gap-2">
-          <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+          <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-teal-400" />
           <span className="truncate">
             Options: {value.platform.toUpperCase()} · {value.tone} ·{" "}
             {value.generateImage
@@ -326,7 +326,7 @@ export function StudioControls({
                     onClick={() => onChange({ platform: p as SocialPlatform })}
                     className={`min-h-[40px] rounded-xl border px-1 text-xs font-medium capitalize transition ${
                       value.platform === p
-                        ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-500 dark:text-indigo-300"
+                        ? "border-teal-500/50 bg-teal-500/15 text-teal-500 dark:text-teal-300"
                         : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 text-[var(--text-secondary)]"
                     }`}
                   >
@@ -348,7 +348,7 @@ export function StudioControls({
                     onClick={() => onChange({ length: l.id as LengthPreset })}
                     className={`min-h-[40px] rounded-xl border px-2 text-xs font-medium transition ${
                       value.length === l.id
-                        ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-500 dark:text-indigo-300"
+                        ? "border-teal-500/50 bg-teal-500/15 text-teal-500 dark:text-teal-300"
                         : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 text-[var(--text-secondary)]"
                     }`}
                   >
@@ -370,7 +370,7 @@ export function StudioControls({
                 onChange={(e) =>
                   onChange({ brandVoiceId: e.target.value || undefined })
                 }
-                className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs text-[var(--text-primary)] outline-none focus:border-indigo-500"
+                className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs text-[var(--text-primary)] outline-none focus:border-teal-500"
               >
                 <option value="">Default Human Strategist</option>
                 {voices.map((v) => (
@@ -388,7 +388,7 @@ export function StudioControls({
               <select
                 value={value.framework}
                 onChange={(e) => onChange({ framework: e.target.value })}
-                className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs text-[var(--text-primary)] outline-none focus:border-indigo-500"
+                className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs text-[var(--text-primary)] outline-none focus:border-teal-500"
               >
                 <option value="Auto-Rotate">Auto-Rotate (Anti-Repetition)</option>
                 {STRUCTURAL_FRAMEWORKS.map((fw) => (
@@ -409,7 +409,7 @@ export function StudioControls({
               <select
                 value={value.tone}
                 onChange={(e) => onChange({ tone: e.target.value })}
-                className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs text-[var(--text-primary)] outline-none focus:border-indigo-500"
+                className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs text-[var(--text-primary)] outline-none focus:border-teal-500"
               >
                 {TONES.map((t) => (
                   <option key={t} value={t}>
@@ -428,7 +428,7 @@ export function StudioControls({
                 value={customKeywordsText}
                 onChange={(e) => onCustomKeywordsTextChange(e.target.value)}
                 placeholder="organic reach, creator growth"
-                className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-indigo-500"
+                className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-teal-500"
               />
             </div>
           </div>
@@ -437,7 +437,7 @@ export function StudioControls({
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <ImageIcon className="h-4 w-4 text-indigo-400" />
+                <ImageIcon className="h-4 w-4 text-teal-400" />
                 <span className="text-xs font-semibold text-[var(--text-primary)]">
                   Generate AI Visual
                 </span>
@@ -448,7 +448,7 @@ export function StudioControls({
                 aria-checked={value.generateImage}
                 onClick={() => onChange({ generateImage: !value.generateImage })}
                 className={`relative inline-flex h-7 w-12 items-center rounded-full transition ${
-                  value.generateImage ? "bg-indigo-600" : "bg-zinc-600/50"
+                  value.generateImage ? "bg-teal-600" : "bg-zinc-600/50"
                 }`}
               >
                 <span
@@ -476,7 +476,7 @@ export function StudioControls({
                     ))}
                   </select>
 
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 sm:gap-1">
                     {ASPECT_RATIOS.map((ratio) => (
                       <button
                         key={ratio}
@@ -486,7 +486,7 @@ export function StudioControls({
                         }
                         className={`min-h-[40px] rounded-lg border text-xs font-medium transition ${
                           value.aspectRatio === ratio
-                            ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-400"
+                            ? "border-teal-500/50 bg-teal-500/15 text-teal-400"
                             : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
                         }`}
                       >
@@ -506,7 +506,7 @@ export function StudioControls({
                       }
                       className={`min-h-[40px] rounded-xl border px-2.5 py-1.5 text-left transition ${
                         value.imageModel === opt.id
-                          ? "border-indigo-500/50 bg-indigo-500/12 text-[var(--text-primary)]"
+                          ? "border-teal-500/50 bg-teal-500/12 text-[var(--text-primary)]"
                           : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
                       }`}
                     >
@@ -514,7 +514,7 @@ export function StudioControls({
                         <span className="truncate text-[11px] font-semibold">
                           {opt.label}
                         </span>
-                        <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[9px] font-medium text-indigo-400">
+                        <span className="rounded bg-teal-500/15 px-1.5 py-0.5 text-[9px] font-medium text-teal-400">
                           {opt.badge}
                         </span>
                       </div>
@@ -523,9 +523,9 @@ export function StudioControls({
                 </div>
 
                 {/* Auto-Generate Animated Video Toggle */}
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-500/25 bg-indigo-500/8 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-500/25 bg-teal-500/8 px-3 py-2.5">
                   <div className="min-w-0 flex items-start gap-2">
-                    <Film className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
+                    <Film className="mt-0.5 h-4 w-4 shrink-0 text-teal-400" />
                     <div className="min-w-0">
                       <span className="block text-xs font-semibold text-[var(--text-primary)]">
                         Auto 9:16 Reels Video (5 Cloudflare Images)
@@ -547,7 +547,7 @@ export function StudioControls({
                       });
                     }}
                     className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${
-                      value.autoGenerateVideo ? "bg-indigo-600" : "bg-zinc-600/50"
+                      value.autoGenerateVideo ? "bg-teal-600" : "bg-zinc-600/50"
                     }`}
                   >
                     <span

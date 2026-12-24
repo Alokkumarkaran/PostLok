@@ -65,7 +65,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 ) : item.kind === "error" ? (
                   <AlertCircle className="h-4 w-4 text-rose-500" />
                 ) : (
-                  <Info className="h-4 w-4 text-indigo-500" />
+                  <Info className="h-4 w-4 text-teal-500" />
                 )}
               </div>
               <div className="min-w-0 flex-1">

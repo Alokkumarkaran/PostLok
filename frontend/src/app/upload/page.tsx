@@ -588,7 +588,7 @@ export default function UploadLabPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="flex flex-wrap items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
-            <Upload className="h-5 w-5 text-indigo-400" />
+            <Upload className="h-5 w-5 text-teal-400" />
             Manual Upload &amp; AI Optimizer
             <ActiveCollectionBadge />
           </h1>
@@ -600,9 +600,9 @@ export default function UploadLabPage() {
 
         <Link
           href="/vault"
-          className="flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold hover:border-indigo-500/40"
+          className="flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold hover:border-teal-500/40"
         >
-          <Archive className="h-3.5 w-3.5 text-indigo-400" />
+          <Archive className="h-3.5 w-3.5 text-teal-400" />
           Open Vault
         </Link>
       </div>
@@ -746,11 +746,11 @@ export default function UploadLabPage() {
                 }}
                 className={`flex min-h-[200px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center transition ${
                   dragActive
-                    ? "border-indigo-500 bg-indigo-500/10"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 hover:border-indigo-500/50 hover:bg-indigo-500/5"
+                    ? "border-teal-500 bg-teal-500/10"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 hover:border-teal-500/50 hover:bg-teal-500/5"
                 }`}
               >
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-400">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-500/15 text-teal-400">
                   <Upload className="h-6 w-6" />
                 </div>
                 <p className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
@@ -815,7 +815,7 @@ export default function UploadLabPage() {
                   value={brief}
                   onChange={(e) => setBrief(e.target.value)}
                   placeholder="Describe what's happening, the core lesson/story, target audience, or any specific call-to-action you want Gemini to weave in..."
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 p-3 text-sm outline-none focus:border-indigo-500"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 p-3 text-sm outline-none focus:border-teal-500"
                 />
               </div>
 
@@ -862,7 +862,7 @@ export default function UploadLabPage() {
                   value={nicheKeywords}
                   onChange={(e) => setNicheKeywords(e.target.value)}
                   placeholder="e.g. fitness tips, fat loss, workout india"
-                  className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm outline-none focus:border-indigo-500"
+                  className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm outline-none focus:border-teal-500"
                 />
               </div>
 
@@ -870,7 +870,7 @@ export default function UploadLabPage() {
                 type="button"
                 onClick={() => void handleAnalyze()}
                 disabled={!selectedFile || analyzing}
-                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition hover:brightness-110 disabled:opacity-50"
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 px-4 text-sm font-semibold text-white shadow-lg shadow-teal-500/20 transition hover:brightness-110 disabled:opacity-50"
               >
                 {analyzing ? (
                   <>
@@ -886,7 +886,7 @@ export default function UploadLabPage() {
               </button>
 
               {analyzing && analyzeStage ? (
-                <p className="text-center text-xs font-medium text-indigo-400">
+                <p className="text-center text-xs font-medium text-teal-400">
                   {analyzeStage}
                 </p>
               ) : null}
@@ -895,7 +895,7 @@ export default function UploadLabPage() {
 
           {/* AI Analysis Insights Card */}
           {analysis ? (
-            <div className="space-y-3 rounded-2xl border border-indigo-500/25 bg-[var(--bg-surface)] p-4 sm:p-5">
+            <div className="space-y-3 rounded-2xl border border-teal-500/25 bg-[var(--bg-surface)] p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-1.5 font-display text-sm font-bold">
                   <Lightbulb className="h-4 w-4 text-amber-400" />
@@ -921,7 +921,7 @@ export default function UploadLabPage() {
               {draftPost ? (
                 <div className="grid grid-cols-3 gap-2 rounded-xl bg-[var(--bg-subtle)]/50 p-2.5 text-center">
                   <div>
-                    <p className="font-display text-base font-bold text-indigo-400">
+                    <p className="font-display text-base font-bold text-teal-400">
                       {draftPost.analytics?.hookScore ?? 85}
                     </p>
                     <p className="text-[10px] text-[var(--text-muted)]">Hook Score</p>
@@ -993,7 +993,7 @@ export default function UploadLabPage() {
                           setHookLine(alt);
                           toast({ title: "Hook swapped!", kind: "info" });
                         }}
-                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 px-3 py-2 text-left text-xs text-[var(--text-secondary)] transition hover:border-indigo-500/40 hover:text-[var(--text-primary)]"
+                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 px-3 py-2 text-left text-xs text-[var(--text-secondary)] transition hover:border-teal-500/40 hover:text-[var(--text-primary)]"
                       >
                         {alt}
                       </button>
@@ -1009,7 +1009,7 @@ export default function UploadLabPage() {
         <div className="min-w-0 space-y-4 lg:col-span-7 2xl:col-span-8">
           {!draftPost ? (
             <div className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/40 p-8 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-500/12 text-indigo-400">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-500/12 text-teal-400">
                 <Sparkles className="h-7 w-7" />
               </div>
               <h2 className="mt-4 font-display text-base font-bold">
@@ -1044,7 +1044,7 @@ export default function UploadLabPage() {
                           onClick={() => setEditorTab(t.id)}
                           className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
                             active
-                              ? "bg-[var(--bg-surface)] text-indigo-400 shadow-sm ring-1 ring-indigo-500/30"
+                              ? "bg-[var(--bg-surface)] text-teal-400 shadow-sm ring-1 ring-teal-500/30"
                               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                           }`}
                         >
@@ -1088,7 +1088,7 @@ export default function UploadLabPage() {
                         <input
                           value={hookLine}
                           onChange={(e) => setHookLine(e.target.value)}
-                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm font-medium outline-none focus:border-indigo-500"
+                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm font-medium outline-none focus:border-teal-500"
                         />
                       </div>
 
@@ -1100,7 +1100,7 @@ export default function UploadLabPage() {
                           rows={6}
                           value={postBody}
                           onChange={(e) => setPostBody(e.target.value)}
-                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 p-3 text-sm leading-relaxed outline-none focus:border-indigo-500"
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 p-3 text-sm leading-relaxed outline-none focus:border-teal-500"
                         />
                       </div>
 
@@ -1111,7 +1111,7 @@ export default function UploadLabPage() {
                         <input
                           value={engagementCta}
                           onChange={(e) => setEngagementCta(e.target.value)}
-                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm outline-none focus:border-indigo-500"
+                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm outline-none focus:border-teal-500"
                         />
                       </div>
 
@@ -1123,7 +1123,7 @@ export default function UploadLabPage() {
                           value={fbHashtagsText}
                           onChange={(e) => setFbHashtagsText(e.target.value)}
                           placeholder="#tag1 #tag2 #tag3"
-                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm outline-none focus:border-indigo-500"
+                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm outline-none focus:border-teal-500"
                         />
                       </div>
                     </div>
@@ -1153,7 +1153,7 @@ export default function UploadLabPage() {
                           value={igHashtagsText}
                           onChange={(e) => setIgHashtagsText(e.target.value)}
                           placeholder="#reels #trending ..."
-                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 p-3 text-sm outline-none focus:border-indigo-500"
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 p-3 text-sm outline-none focus:border-teal-500"
                         />
                       </div>
 
@@ -1165,7 +1165,7 @@ export default function UploadLabPage() {
                           value={igAltText}
                           onChange={(e) => setIgAltText(e.target.value)}
                           placeholder="Concise description for accessibility & Instagram search"
-                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm outline-none focus:border-indigo-500"
+                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm outline-none focus:border-teal-500"
                         />
                       </div>
                     </div>
@@ -1200,7 +1200,7 @@ export default function UploadLabPage() {
                         <input
                           value={ytTitle}
                           onChange={(e) => setYtTitle(e.target.value)}
-                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm font-medium outline-none focus:border-indigo-500"
+                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm font-medium outline-none focus:border-teal-500"
                         />
                       </div>
 
@@ -1217,7 +1217,7 @@ export default function UploadLabPage() {
                           rows={6}
                           value={ytDescription}
                           onChange={(e) => setYtDescription(e.target.value)}
-                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 p-3 text-sm outline-none focus:border-indigo-500"
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 p-3 text-sm outline-none focus:border-teal-500"
                         />
                       </div>
 
@@ -1239,7 +1239,7 @@ export default function UploadLabPage() {
                         <input
                           value={ytTagsText}
                           onChange={(e) => setYtTagsText(e.target.value)}
-                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm outline-none focus:border-indigo-500"
+                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-sm outline-none focus:border-teal-500"
                         />
                       </div>
                     </div>
@@ -1276,7 +1276,7 @@ export default function UploadLabPage() {
                   <button
                     type="button"
                     onClick={() => setEditorTab("preview")}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-400 hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-teal-400 hover:underline"
                   >
                     <Eye className="h-3.5 w-3.5" />
                     Preview First
@@ -1322,8 +1322,8 @@ export default function UploadLabPage() {
                           item.disabled
                             ? "cursor-not-allowed border-[var(--border-subtle)] bg-[var(--bg-subtle)]/30 opacity-50"
                             : checked
-                              ? "border-indigo-500/50 bg-indigo-500/12"
-                              : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/45 hover:border-indigo-500/35"
+                              ? "border-teal-500/50 bg-teal-500/12"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/45 hover:border-teal-500/35"
                         }`}
                       >
                         <div>
@@ -1349,7 +1349,7 @@ export default function UploadLabPage() {
                         <CheckCircle2
                           className={`h-4 w-4 shrink-0 ${
                             checked && !item.disabled
-                              ? "text-indigo-400"
+                              ? "text-teal-400"
                               : "text-[var(--text-muted)] opacity-35"
                           }`}
                         />
@@ -1373,12 +1373,12 @@ export default function UploadLabPage() {
                     type="button"
                     onClick={() => void handleSaveDraft()}
                     disabled={savingDraft}
-                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-4 text-xs font-semibold hover:border-indigo-500/40 disabled:opacity-50"
+                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-4 text-xs font-semibold hover:border-teal-500/40 disabled:opacity-50"
                   >
                     {savingDraft ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <BookmarkPlus className="h-3.5 w-3.5 text-indigo-400" />
+                      <BookmarkPlus className="h-3.5 w-3.5 text-teal-400" />
                     )}
                     Save Draft Only
                   </button>
@@ -1453,7 +1453,7 @@ export default function UploadLabPage() {
                     <span
                       className="h-2.5 w-2.5 rounded-full"
                       style={{
-                        backgroundColor: activeCollection?.color || "#6366f1",
+                        backgroundColor: activeCollection?.color || "#14b8a6",
                       }}
                     />
                     {activeCollection?.name || "Main Account"}

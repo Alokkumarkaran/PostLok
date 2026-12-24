@@ -168,7 +168,7 @@ export function ConfirmPublishProvider({
                       <span
                         className="h-2.5 w-2.5 rounded-full"
                         style={{
-                          backgroundColor: activeCollection?.color || "#6366f1",
+                          backgroundColor: activeCollection?.color || "#14b8a6",
                         }}
                       />
                       {activeCollection?.name || "Main Account"}
@@ -183,9 +183,9 @@ export function ConfirmPublishProvider({
                   </div>
 
                   {options.scheduledFor ? (
-                    <div className="flex items-center justify-between rounded-2xl border border-indigo-500/25 bg-indigo-500/10 px-3.5 py-2.5">
-                      <span className="text-indigo-300">Scheduled For</span>
-                      <span className="font-semibold text-indigo-200">
+                    <div className="flex items-center justify-between rounded-2xl border border-teal-500/25 bg-teal-500/10 px-3.5 py-2.5">
+                      <span className="text-teal-300">Scheduled For</span>
+                      <span className="font-semibold text-teal-200">
                         {new Date(options.scheduledFor).toLocaleString()}
                       </span>
                     </div>
@@ -262,7 +262,7 @@ export function ConfirmPublishProvider({
                         setOptions(null);
                         reviewFn?.();
                       }}
-                      className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 text-xs font-semibold text-indigo-400 transition hover:bg-indigo-500/20 disabled:opacity-50"
+                      className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-teal-500/30 bg-teal-500/10 px-3.5 text-xs font-semibold text-teal-400 transition hover:bg-teal-500/20 disabled:opacity-50"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       Review Preview

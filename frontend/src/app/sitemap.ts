@@ -13,6 +13,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/studio", priority: 0.9, changeFrequency: "daily" as const },
     { path: "/upload", priority: 0.85, changeFrequency: "weekly" as const },
     { path: "/agent", priority: 0.9, changeFrequency: "daily" as const },
+    { path: "/trends", priority: 0.85, changeFrequency: "daily" as const },
     { path: "/collections", priority: 0.8, changeFrequency: "weekly" as const },
     { path: "/voices", priority: 0.8, changeFrequency: "weekly" as const },
     { path: "/vault", priority: 0.75, changeFrequency: "daily" as const },

@@ -52,7 +52,7 @@ export function CollectionModal() {
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
   const [description, setDescription] = useState("");
-  const [color, setColor] = useState("#6366f1");
+  const [color, setColor] = useState("#14b8a6");
   const [defaultLanguage, setDefaultLanguage] =
     useState<ContentLanguage>("Hindi");
   const [defaultPlatform, setDefaultPlatform] =
@@ -105,7 +105,7 @@ export function CollectionModal() {
       setName(editingCollection.name);
       setHandle(editingCollection.handle || "");
       setDescription(editingCollection.description || "");
-      setColor(editingCollection.color || "#6366f1");
+      setColor(editingCollection.color || "#14b8a6");
       setDefaultLanguage(editingCollection.defaultLanguage || "Hindi");
       setDefaultPlatform(editingCollection.defaultPlatform || "facebook");
       setPublishPlatforms(
@@ -131,7 +131,7 @@ export function CollectionModal() {
       setName("");
       setHandle("");
       setDescription("");
-      setColor(palette[Math.floor(Math.random() * palette.length)] || "#6366f1");
+      setColor(palette[Math.floor(Math.random() * palette.length)] || "#14b8a6");
       setDefaultLanguage("Hindi");
       setDefaultPlatform("facebook");
       setPublishPlatforms(["facebook", "instagram", "youtube"]);
@@ -338,7 +338,7 @@ export function CollectionModal() {
                     onClick={() => setTab(item.id)}
                     className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
                       active
-                        ? "bg-[var(--bg-surface)] text-indigo-400 shadow-sm ring-1 ring-indigo-500/30"
+                        ? "bg-[var(--bg-surface)] text-teal-400 shadow-sm ring-1 ring-teal-500/30"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
@@ -414,7 +414,7 @@ export function CollectionModal() {
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         placeholder="e.g. Tech Bites Hindi"
-                        className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                        className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                       />
                     </div>
                     <div>
@@ -425,7 +425,7 @@ export function CollectionModal() {
                         value={handle}
                         onChange={(e) => setHandle(e.target.value)}
                         placeholder="e.g. @techbiteshindi"
-                        className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                        className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                       />
                     </div>
                   </div>
@@ -438,7 +438,7 @@ export function CollectionModal() {
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
                       placeholder="e.g. Daily AI & tech news reels for Indian creators"
-                      className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                      className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                     />
                   </div>
 
@@ -517,7 +517,7 @@ export function CollectionModal() {
                             onClick={() => togglePublishTarget(p)}
                             className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold capitalize transition ${
                               selected
-                                ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-400"
+                                ? "border-teal-500/50 bg-teal-500/15 text-teal-400"
                                 : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-[var(--text-secondary)]"
                             }`}
                           >
@@ -539,7 +539,7 @@ export function CollectionModal() {
                         type="checkbox"
                         checked={useEnvFallback}
                         onChange={(e) => setUseEnvFallback(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 accent-indigo-600"
+                        className="mt-0.5 h-4 w-4 accent-teal-600"
                       />
                       <span>
                         <strong className="text-[var(--text-primary)]">
@@ -601,7 +601,7 @@ export function CollectionModal() {
                           ? `Currently using .env (${editingCollection.platforms.facebook.pageId})`
                           : "Numeric Page ID e.g. 123456789012345"
                       }
-                      className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                      className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                     />
                   </div>
 
@@ -632,7 +632,7 @@ export function CollectionModal() {
                             ? "Leave blank to keep existing token"
                             : "Paste Meta Page Access Token (EAA...)"
                         }
-                        className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 pl-3 pr-10 text-sm outline-none focus:border-indigo-500"
+                        className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 pl-3 pr-10 text-sm outline-none focus:border-teal-500"
                       />
                       <button
                         type="button"
@@ -695,7 +695,7 @@ export function CollectionModal() {
                     ) : null}
                   </div>
 
-                  <p className="rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3 text-xs text-[var(--text-secondary)]">
+                  <p className="rounded-xl border border-teal-500/20 bg-teal-500/5 p-3 text-xs text-[var(--text-secondary)]">
                     Tip: If your Instagram Professional account is linked to this collection&apos;s Facebook Page, you can leave both fields blank and PostLok will auto-discover it cleanly!
                   </p>
 
@@ -707,7 +707,7 @@ export function CollectionModal() {
                       value={igAccountId}
                       onChange={(e) => setIgAccountId(e.target.value)}
                       placeholder="e.g. 17841400000000000"
-                      className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                      className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                     />
                   </div>
 
@@ -734,7 +734,7 @@ export function CollectionModal() {
                         value={igToken}
                         onChange={(e) => setIgToken(e.target.value)}
                         placeholder="Leave blank to reuse this collection's FB token"
-                        className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 pl-3 pr-10 text-sm outline-none focus:border-indigo-500"
+                        className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 pl-3 pr-10 text-sm outline-none focus:border-teal-500"
                       />
                       <button
                         type="button"
@@ -804,7 +804,7 @@ export function CollectionModal() {
                           ? "Leave blank to keep existing Client ID"
                           : "xxxxx.apps.googleusercontent.com"
                       }
-                      className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                      className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                     />
                   </div>
 
@@ -836,7 +836,7 @@ export function CollectionModal() {
                               ? "Saved — leave blank to keep"
                               : "GOCSPX-..."
                           }
-                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 pl-3 pr-10 text-sm outline-none focus:border-indigo-500"
+                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 pl-3 pr-10 text-sm outline-none focus:border-teal-500"
                         />
                         <button
                           type="button"
@@ -879,7 +879,7 @@ export function CollectionModal() {
                               ? "Saved — leave blank to keep"
                               : "1//04..."
                           }
-                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 pl-3 pr-10 text-sm outline-none focus:border-indigo-500"
+                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 pl-3 pr-10 text-sm outline-none focus:border-teal-500"
                         />
                         <button
                           type="button"
@@ -950,7 +950,7 @@ export function CollectionModal() {
                       type="button"
                       onClick={() => void handleVerify()}
                       disabled={verifying}
-                      className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-indigo-500/40 disabled:opacity-50"
+                      className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-teal-500/40 disabled:opacity-50"
                     >
                       {verifying ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -972,7 +972,7 @@ export function CollectionModal() {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-indigo-600 px-5 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+                    className="flex min-h-[40px] items-center gap-1.5 rounded-xl bg-teal-600 px-5 text-xs font-semibold text-white transition hover:bg-teal-500 disabled:opacity-50"
                   >
                     {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
                     {editingCollection ? "Save Collection" : "Create & Switch"}

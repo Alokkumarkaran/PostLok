@@ -14,6 +14,7 @@ import { collectionsRouter } from "./routes/collections.routes";
 import { cronRouter } from "./routes/cron.routes";
 import { healthRouter } from "./routes/health.routes";
 import { studioRouter } from "./routes/studio.routes";
+import { trendsRouter } from "./routes/trends.routes";
 import { uploadRouter } from "./routes/upload.routes";
 import { vaultRouter } from "./routes/vault.routes";
 import { voicesRouter } from "./routes/voices.routes";
@@ -99,6 +100,7 @@ app.use("/api/agent", requireAuth, attachCollection, agentRouter);
 app.use("/api/vault", requireAuth, attachCollection, vaultRouter);
 app.use("/api/voices", requireAuth, attachCollection, voicesRouter);
 app.use("/api/analytics", requireAuth, attachCollection, analyticsRouter);
+app.use("/api/trends", requireAuth, attachCollection, trendsRouter);
 app.use("/api/cron", cronRouter);
 
 app.use(

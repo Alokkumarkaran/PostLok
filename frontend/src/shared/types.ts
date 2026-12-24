@@ -424,3 +424,73 @@ export interface CollectionVerifyResultDTO {
     message: string;
   };
 }
+
+export type LocalTrendOriginType =
+  | "google-search"
+  | "google-geo"
+  | "reddit"
+  | "google-trends";
+
+export interface LocalTrendItemDTO {
+  id: string;
+  headline: string;
+  source: string;
+  publishedAt: string;
+  url: string;
+  originType: LocalTrendOriginType;
+  approxTraffic?: string;
+}
+
+export interface LocalTrendsResponseDTO {
+  area: string;
+  lang: "en" | "hi";
+  window: "1h" | "1d" | "7d";
+  topic?: string;
+  subreddit?: string;
+  cached: boolean;
+  fetchedAt: string;
+  warnings: string[];
+  items: LocalTrendItemDTO[];
+}
+
+export interface IndiaTrendNewsItemDTO {
+  title: string;
+  url: string;
+  source: string;
+  snippet?: string;
+}
+
+export interface IndiaTrendItemDTO {
+  id: string;
+  keyword: string;
+  approxTraffic: string;
+  publishedAt: string;
+  link: string;
+  picture?: string;
+  newsItems: IndiaTrendNewsItemDTO[];
+}
+
+export interface IndiaTrendsResponseDTO {
+  cached: boolean;
+  fetchedAt: string;
+  warnings: string[];
+  items: IndiaTrendItemDTO[];
+}
+
+export interface AiTrendPickDTO {
+  rank: number;
+  trendId?: string;
+  headline: string;
+  source?: string;
+  url?: string;
+  viralScore: number;
+  hook: string;
+  shortCaption: string;
+  videoAngle: string;
+  whyNow: string;
+}
+
+export interface AiTrendPickResponseDTO {
+  picks: AiTrendPickDTO[];
+  modelUsed: string;
+}

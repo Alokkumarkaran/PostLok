@@ -19,6 +19,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  Radar,
   Settings,
   Sparkles,
   Sun,
@@ -94,6 +95,14 @@ const NAV_ITEMS: readonly NavItem[] = [
     mobileLabel: "Vault",
     subtitle: "Queue & Publish",
     icon: Archive,
+    group: "grow",
+  },
+  {
+    href: "/trends",
+    label: "Local Trends",
+    mobileLabel: "Trends",
+    subtitle: "Hyperlocal Buzz",
+    icon: Radar,
     group: "grow",
   },
   {
@@ -270,11 +279,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const connectedCount = [fbOn, igOn, ytOn].filter(Boolean).length;
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Subtle Ambient Top Glow */}
+    <div className="relative min-h-screen overflow-x-clip bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Subtle Ambient Top Glow matching PostLok Teal + Copper Emblem */}
       <div
         aria-hidden
-        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-72 bg-[radial-gradient(ellipse_75%_55%_at_50%_-15%,rgba(99,102,241,0.14),transparent)] dark:bg-[radial-gradient(ellipse_75%_55%_at_50%_-15%,rgba(99,102,241,0.20),transparent)]"
+        className="pointer-events-none fixed inset-x-0 top-0 z-0 h-72 bg-[radial-gradient(ellipse_65%_55%_at_35%_-15%,rgba(20,184,166,0.14),transparent),radial-gradient(ellipse_55%_45%_at_75%_-15%,rgba(217,119,6,0.09),transparent)] dark:bg-[radial-gradient(ellipse_65%_55%_at_35%_-15%,rgba(20,184,166,0.22),transparent),radial-gradient(ellipse_55%_45%_at_75%_-15%,rgba(217,119,6,0.12),transparent)]"
       />
 
       {/* Desktop Hover-Expand Minimal Icon Rail Sidebar */}
@@ -320,7 +329,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               aria-label={sidebarPinned ? "Unpin sidebar" : "Pin sidebar"}
               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition ${
                 sidebarPinned
-                  ? "border-indigo-500/40 bg-indigo-500/15 text-indigo-400"
+                  ? "border-teal-500/40 bg-teal-500/15 text-teal-400"
                   : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
@@ -362,7 +371,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         sidebarExpanded ? "gap-3 px-2.5" : "justify-center px-0"
                       } ${
                         active
-                          ? "text-indigo-600 dark:text-indigo-200"
+                          ? "text-teal-600 dark:text-teal-200"
                           : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/80 hover:text-[var(--text-primary)]"
                       }`}
                     >
@@ -374,17 +383,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             stiffness: 420,
                             damping: 34,
                           }}
-                          className="absolute inset-0 rounded-xl bg-gradient-to-r from-indigo-500/15 to-violet-500/10 ring-1 ring-indigo-500/30 dark:from-indigo-500/20 dark:to-violet-500/12"
+                          className="absolute inset-0 rounded-xl bg-gradient-to-r from-teal-500/15 via-emerald-500/10 to-amber-500/8 ring-1 ring-teal-500/35 dark:from-teal-500/20 dark:via-emerald-500/12 dark:to-amber-500/10"
                         />
                       ) : null}
 
                       {active ? (
-                        <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.8)]" />
+                        <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-gradient-to-b from-teal-400 to-amber-400 shadow-[0_0_8px_rgba(20,184,166,0.85)]" />
                       ) : null}
 
                       <Icon
                         className={`relative z-10 h-[18px] w-[18px] shrink-0 transition-transform duration-150 group-hover:scale-105 ${
-                          active ? "text-indigo-500 dark:text-indigo-300" : ""
+                          active ? "text-teal-500 dark:text-teal-300" : ""
                         }`}
                       />
 
@@ -417,7 +426,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   ? "Systems Online"
                   : "Setup Check Needed"
             }
-            className={`flex h-9 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/55 text-xs transition hover:border-indigo-500/35 ${
+            className={`flex h-9 items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/55 text-xs transition hover:border-teal-500/35 ${
               sidebarExpanded ? "justify-between px-2.5" : "justify-center px-0"
             }`}
           >
@@ -450,13 +459,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             type="button"
             onClick={toggleTheme}
             title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
-            className={`flex h-9 w-full items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/55 text-xs font-medium text-[var(--text-secondary)] transition hover:border-indigo-500/35 hover:text-[var(--text-primary)] ${
+            className={`flex h-9 w-full items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/55 text-xs font-medium text-[var(--text-secondary)] transition hover:border-teal-500/35 hover:text-[var(--text-primary)] ${
               sidebarExpanded ? "justify-between px-2.5" : "justify-center px-0"
             }`}
           >
             <span className="flex items-center gap-2 whitespace-nowrap">
               {theme === "dark" ? (
-                <Moon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                <Moon className="h-3.5 w-3.5 shrink-0 text-teal-400" />
               ) : (
                 <Sun className="h-3.5 w-3.5 shrink-0 text-amber-500" />
               )}
@@ -482,7 +491,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="flex min-w-0 items-center gap-2">
                 <div
                   title={`${user.name} (${user.role})`}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-500/20 text-[11px] font-bold text-indigo-400 ring-1 ring-indigo-500/25"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-500/20 text-[11px] font-bold text-teal-400 ring-1 ring-teal-500/25"
                 >
                   {user.avatarInitials}
                 </div>
@@ -513,21 +522,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* Main Column Wrapper — smoothly adjusts padding with hover/pinned sidebar */}
+      {/* Main Column Wrapper — smoothly adjusts padding with hover/pinned sidebar + fixed top navbar */}
       <div
-        className={`relative z-10 flex min-h-screen flex-col transition-[padding] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`relative z-10 flex min-h-screen flex-col pt-[60px] transition-[padding] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           sidebarExpanded ? "md:pl-[248px]" : "md:pl-[64px]"
         }`}
       >
-        {/* Clean, Glassmorphic 3-Zone Sticky Top Navbar */}
-        <header className="sticky top-0 z-30 flex h-[60px] w-full items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/82 px-3.5 shadow-[0_1px_0_0_rgba(255,255,255,0.03)] backdrop-blur-2xl sm:gap-4 sm:px-5 lg:px-7">
+        {/* Clean, Glassmorphic 3-Zone Fixed Top Navbar */}
+        <header
+          className={`fixed top-0 right-0 left-0 z-30 flex h-[60px] items-center justify-between gap-2.5 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-3.5 shadow-[0_6px_28px_-14px_rgba(0,0,0,0.5)] backdrop-blur-2xl transition-[left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] sm:gap-4 sm:px-5 lg:px-7 ${
+            sidebarExpanded ? "md:left-[248px]" : "md:left-[64px]"
+          }`}
+        >
           {/* Zone 1 (Left): Navigation Context & Account Collection Switcher */}
           <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={() => setMobileDrawerOpen(true)}
               aria-label="Open navigation menu"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-[var(--text-primary)] transition hover:border-indigo-500/40 md:hidden"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-[var(--text-primary)] transition hover:border-teal-500/40 md:hidden"
             >
               <Menu className="h-4 w-4" />
             </button>
@@ -544,7 +557,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             {/* Desktop Clean Active-Page Pill */}
             <div className="hidden items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/55 px-2.5 py-1.5 md:flex">
-              <CurrentNavIcon className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+              <CurrentNavIcon className="h-3.5 w-3.5 shrink-0 text-teal-400" />
               <span className="whitespace-nowrap text-xs font-semibold tracking-tight text-[var(--text-primary)]">
                 {currentNav.label}
               </span>
@@ -611,7 +624,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {pathname !== "/studio" ? (
               <Link
                 href="/studio"
-                className="flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-3 text-xs font-semibold text-white shadow-sm shadow-indigo-500/25 transition hover:brightness-110"
+                className="flex h-9 items-center gap-1.5 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 px-3 text-xs font-semibold text-white shadow-sm shadow-teal-500/25 transition hover:brightness-110"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span className="hidden whitespace-nowrap sm:inline">
@@ -621,9 +634,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : (
               <Link
                 href="/agent"
-                className="flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:border-indigo-500/40"
+                className="flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:border-teal-500/40"
               >
-                <Bot className="h-3.5 w-3.5 text-indigo-400" />
+                <Bot className="h-3.5 w-3.5 text-teal-400" />
                 <span className="hidden whitespace-nowrap sm:inline">
                   Automation
                 </span>
@@ -640,10 +653,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   : "Switch to Dark Mode"
               }
               aria-label="Toggle color theme"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 text-[var(--text-secondary)] transition hover:border-indigo-500/40 hover:text-[var(--text-primary)]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 text-[var(--text-secondary)] transition hover:border-teal-500/40 hover:text-[var(--text-primary)]"
             >
               {theme === "dark" ? (
-                <Moon className="h-4 w-4 text-indigo-400" />
+                <Moon className="h-4 w-4 text-teal-400" />
               ) : (
                 <Sun className="h-4 w-4 text-amber-500" />
               )}
@@ -658,9 +671,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   aria-haspopup="menu"
                   aria-expanded={userMenuOpen}
                   title={`${user.name} (${user.role})`}
-                  className="flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 p-1 pr-2 transition hover:border-indigo-500/40"
+                  className="flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 p-1 pr-2 transition hover:border-teal-500/40"
                 >
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500/25 to-violet-500/25 text-[11px] font-bold text-indigo-400 ring-1 ring-indigo-500/30">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-teal-500/25 to-emerald-500/25 text-[11px] font-bold text-teal-400 ring-1 ring-teal-500/30">
                     {user.avatarInitials}
                   </span>
                   <ChevronDown
@@ -685,7 +698,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
                             {user.name}
                           </p>
-                          <span className="rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-indigo-400">
+                          <span className="rounded-md bg-teal-500/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-teal-400">
                             {user.role}
                           </span>
                         </div>
@@ -700,7 +713,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           onClick={() => setUserMenuOpen(false)}
                           className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                         >
-                          <Layers className="h-3.5 w-3.5 text-indigo-400" />
+                          <Layers className="h-3.5 w-3.5 text-teal-400" />
                           Account Collections
                         </Link>
                         <Link
@@ -708,7 +721,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           onClick={() => setUserMenuOpen(false)}
                           className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
                         >
-                          <Settings className="h-3.5 w-3.5 text-indigo-400" />
+                          <Settings className="h-3.5 w-3.5 text-teal-400" />
                           Settings &amp; Health
                         </Link>
                         <button
@@ -735,7 +748,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="w-full flex-1 pb-24 md:pb-10">
           <div
             key={activeCollectionId || "default"}
-            className="w-full min-w-0 px-3.5 py-4 sm:px-5 sm:py-5 lg:px-7"
+            className="w-full min-w-0 px-3 py-3.5 sm:px-5 sm:py-5 lg:px-7 2xl:px-10"
           >
             {children}
           </div>
@@ -808,7 +821,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             href={item.href}
                             className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
                               active
-                                ? "bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30 dark:text-indigo-300"
+                                ? "bg-teal-500/15 text-teal-500 ring-1 ring-teal-500/30 dark:text-teal-300"
                                 : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
                             }`}
                           >
@@ -837,7 +850,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 >
                   <span className="flex items-center gap-2">
                     {theme === "dark" ? (
-                      <Moon className="h-3.5 w-3.5 text-indigo-400" />
+                      <Moon className="h-3.5 w-3.5 text-teal-400" />
                     ) : (
                       <Sun className="h-3.5 w-3.5 text-amber-500" />
                     )}
@@ -865,7 +878,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </AnimatePresence>
 
       {/* Mobile Fixed Bottom Tab Bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/92 px-1.5 pt-1 pb-[max(0.4rem,env(safe-area-inset-bottom))] backdrop-blur-2xl md:hidden">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-1 pt-1 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.45)] backdrop-blur-2xl md:hidden">
         {NAV_ITEMS.slice(0, 5).map((item) => {
           const Icon = item.icon;
           const active =
@@ -874,14 +887,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               key={item.href}
               href={item.href}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-medium transition ${
+              className={`relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-[10px] font-semibold transition ${
                 active
-                  ? "text-indigo-600 dark:text-indigo-300"
+                  ? "bg-teal-500/10 text-teal-600 dark:text-teal-300"
                   : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
               {active ? (
-                <span className="absolute top-0.5 h-0.5 w-6 rounded-full bg-indigo-500" />
+                <span className="absolute top-0.5 h-0.5 w-6 rounded-full bg-gradient-to-r from-teal-400 to-amber-400" />
               ) : null}
               <Icon className="h-4 w-4" />
               <span className="truncate">{item.mobileLabel}</span>

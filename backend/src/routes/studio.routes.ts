@@ -139,7 +139,7 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
     activeJobId = body.jobId;
 
     const rawUrl = body.postUrl?.trim() || "";
-    const hasUrlMode = body.mode === "url" || Boolean(rawUrl);
+    const hasUrlMode = body.mode === "url";
 
     if (!hasUrlMode && (!body.inputRaw || !body.inputRaw.trim())) {
       return res
@@ -159,9 +159,24 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
         })
       | undefined;
 
-    if (hasUrlMode && rawUrl) {
+    // Only scrape rawUrl when in "url" mode and the user hasn't already supplied/extracted text
+    if (hasUrlMode && rawUrl && !resolvedInputRaw) {
       pushProgress(0, 6, "Extracting & analyzing post from your link (100% Free)...");
-      const extracted = await extractSinglePostFromUrl(rawUrl);
+      const extractTimeout = new Promise<never>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new Error(
+                "Link extraction timed out. Switch to 'From Idea' or paste the article text directly."
+              )
+            ),
+          22000
+        )
+      );
+      const extracted = await Promise.race([
+        extractSinglePostFromUrl(rawUrl),
+        extractTimeout,
+      ]);
       const analysis = await analyzeRawPostWithGemini({
         platform: extracted.platform,
         originalText: extracted.text,
@@ -169,9 +184,7 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
       }).catch(() => undefined);
 
       extractedSource = { ...extracted, analysis };
-      if (!resolvedInputRaw) {
-        resolvedInputRaw = extracted.text;
-      }
+      resolvedInputRaw = extracted.text;
     }
 
     const platform = body.platform || "facebook";

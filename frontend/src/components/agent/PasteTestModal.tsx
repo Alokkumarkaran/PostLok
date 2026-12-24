@@ -73,7 +73,7 @@ export function PasteTestModal({ open, onClose, onSubmit }: PasteTestModalProps)
               <input
                 value={sourceName}
                 onChange={(e) => setSourceName(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
               />
             </div>
             <div>
@@ -83,7 +83,7 @@ export function PasteTestModal({ open, onClose, onSubmit }: PasteTestModalProps)
               <select
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value as WatchlistPlatform)}
-                className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm capitalize outline-none focus:border-indigo-500"
+                className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm capitalize outline-none focus:border-teal-500"
               >
                 {WATCHLIST_PLATFORMS.map((p) => (
                   <option key={p} value={p}>
@@ -102,7 +102,7 @@ export function PasteTestModal({ open, onClose, onSubmit }: PasteTestModalProps)
               value={originalUrl}
               onChange={(e) => setOriginalUrl(e.target.value)}
               placeholder="https://youtube.com/watch?v=... or https://x.com/.../status/..."
-              className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+              className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
             />
           </div>
 
@@ -115,7 +115,7 @@ export function PasteTestModal({ open, onClose, onSubmit }: PasteTestModalProps)
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Leave blank to auto-fetch from the URL above, or paste any post text directly..."
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 p-3 text-sm leading-relaxed outline-none focus:border-indigo-500"
+              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 p-3 text-sm leading-relaxed outline-none focus:border-teal-500"
             />
           </div>
 
@@ -130,7 +130,7 @@ export function PasteTestModal({ open, onClose, onSubmit }: PasteTestModalProps)
             <button
               type="submit"
               disabled={running || (!text.trim() && !originalUrl.trim())}
-              className="flex min-h-[44px] items-center gap-2 rounded-xl bg-indigo-600 px-5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+              className="flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-600 px-5 text-xs font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
             >
               {running ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

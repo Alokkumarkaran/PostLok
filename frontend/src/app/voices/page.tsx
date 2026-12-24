@@ -284,7 +284,7 @@ export default function VoicesPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex flex-wrap items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
-            <Mic2 className="h-5 w-5 text-indigo-400" />
+            <Mic2 className="h-5 w-5 text-teal-400" />
             Brand Voice Presets
             <ActiveCollectionBadge />
           </h1>
@@ -296,7 +296,7 @@ export default function VoicesPage() {
         <button
           type="button"
           onClick={openCreate}
-          className="flex min-h-[44px] items-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white hover:bg-indigo-500"
+          className="flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-600 px-4 text-xs font-semibold text-white hover:bg-teal-500"
         >
           <Plus className="h-4 w-4" />
           New Brand Voice
@@ -334,7 +334,7 @@ export default function VoicesPage() {
                         {v.name}
                       </h2>
                       {v.isDefault ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-indigo-400">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-teal-400">
                           <Check className="h-3 w-3" /> Default
                         </span>
                       ) : null}
@@ -387,7 +387,7 @@ export default function VoicesPage() {
                   <span className="font-semibold text-[var(--text-secondary)]">
                     Reel Voice:{" "}
                   </span>
-                  <span className="text-indigo-400">
+                  <span className="text-teal-400">
                     {NARRATOR_VOICE_OPTIONS.find(
                       (opt) => opt.id === (v.narratorVoice || "auto")
                     )?.label || v.narratorVoice}{" "}
@@ -475,7 +475,7 @@ export default function VoicesPage() {
                           defaultLanguage: tpl.defaultLanguage,
                         }))
                       }
-                      className="min-h-[34px] rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 text-[11px] font-medium text-indigo-400 hover:bg-indigo-500/20"
+                      className="min-h-[34px] rounded-full border border-teal-500/30 bg-teal-500/10 px-2.5 text-[11px] font-medium text-teal-400 hover:bg-teal-500/20"
                     >
                       + {tpl.label}
                     </button>
@@ -495,7 +495,7 @@ export default function VoicesPage() {
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
                     placeholder="e.g. Founder Straight Talk"
-                    className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                    className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                   />
                 </div>
                 <div>
@@ -508,7 +508,7 @@ export default function VoicesPage() {
                       setForm({ ...form, pageHandle: e.target.value })
                     }
                     placeholder="e.g. PostLok Daily"
-                    className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                    className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                   />
                 </div>
               </div>
@@ -524,7 +524,7 @@ export default function VoicesPage() {
                     setForm({ ...form, targetAudience: e.target.value })
                   }
                   placeholder="e.g. Solo founders, creators, and small business builders in India"
-                  className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-indigo-500"
+                  className="min-h-[44px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-sm outline-none focus:border-teal-500"
                 />
               </div>
 
@@ -540,7 +540,7 @@ export default function VoicesPage() {
                     setForm({ ...form, toneGuidelines: e.target.value })
                   }
                   placeholder="e.g. Direct, story-driven, zero corporate jargon, relatable everyday analogies..."
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 p-3 text-sm outline-none focus:border-indigo-500"
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 p-3 text-sm outline-none focus:border-teal-500"
                 />
               </div>
 
@@ -632,7 +632,7 @@ export default function VoicesPage() {
               </div>
 
               {/* Phase 2: Free Local Voice-Cloning Sample & Caption Style Defaults */}
-              <div className="space-y-3 rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-3">
+              <div className="space-y-3 rounded-xl border border-teal-500/20 bg-teal-500/5 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-xs font-semibold text-[var(--text-primary)]">
@@ -650,7 +650,7 @@ export default function VoicesPage() {
                       className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition ${
                         isRecordingSample
                           ? "animate-pulse border-rose-500 bg-rose-600 text-white"
-                          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-indigo-500/40"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-teal-500/40"
                       }`}
                     >
                       {isRecordingSample ? (
@@ -663,8 +663,8 @@ export default function VoicesPage() {
                         </>
                       )}
                     </button>
-                    <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-semibold hover:border-indigo-500/40">
-                      <Upload className="h-3 w-3 text-indigo-400" /> Upload Audio
+                    <label className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-semibold hover:border-teal-500/40">
+                      <Upload className="h-3 w-3 text-teal-400" /> Upload Audio
                       <input
                         type="file"
                         accept="audio/*"
@@ -742,7 +742,7 @@ export default function VoicesPage() {
                           className={`h-5 w-5 rounded-full border-2 transition ${
                             form.captionAccentColor.toLowerCase() ===
                             preset.hex.toLowerCase()
-                              ? "scale-110 border-white ring-2 ring-indigo-500"
+                              ? "scale-110 border-white ring-2 ring-teal-500"
                               : "border-transparent opacity-80 hover:opacity-100"
                           }`}
                           style={{ backgroundColor: preset.hex }}
@@ -783,7 +783,7 @@ export default function VoicesPage() {
                   onChange={(e) =>
                     setForm({ ...form, isDefault: e.target.checked })
                   }
-                  className="h-4 w-4 accent-indigo-600"
+                  className="h-4 w-4 accent-teal-600"
                 />
                 Set as Default Brand Voice for Studio &amp; Agent
               </label>
@@ -799,7 +799,7 @@ export default function VoicesPage() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[44px] rounded-xl bg-indigo-600 px-5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                  className="min-h-[44px] rounded-xl bg-teal-600 px-5 text-xs font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
                 >
                   {saving ? "Saving..." : "Save Preset"}
                 </button>

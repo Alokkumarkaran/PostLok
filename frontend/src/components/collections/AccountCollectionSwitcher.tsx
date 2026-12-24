@@ -91,7 +91,7 @@ export function AccountCollectionSwitcher({
       <button
         type="button"
         onClick={() => openCreateModal()}
-        className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-3 text-xs font-semibold text-indigo-400 transition hover:bg-indigo-500/20"
+        className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-teal-500/35 bg-teal-500/10 px-3 text-xs font-semibold text-teal-400 transition hover:bg-teal-500/20"
       >
         <Plus className="h-3.5 w-3.5" />
         Add Account
@@ -106,14 +106,14 @@ export function AccountCollectionSwitcher({
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="listbox"
         aria-expanded={open}
-        className={`flex h-9 items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-2.5 text-left transition hover:border-indigo-500/45 hover:bg-[var(--bg-subtle)] ${
+        className={`flex h-9 items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/65 px-2.5 text-left transition hover:border-teal-500/45 hover:bg-[var(--bg-subtle)] ${
           compact ? "h-auto w-full justify-between py-2" : "max-w-[230px]"
         }`}
       >
         <span className="flex min-w-0 items-center gap-2">
           <span
             className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[10px] font-bold text-white shadow-sm"
-            style={{ backgroundColor: activeCollection.color || "#6366f1" }}
+            style={{ backgroundColor: activeCollection.color || "#14b8a6" }}
           >
             {getInitials(activeCollection.name)}
           </span>
@@ -170,7 +170,7 @@ export function AccountCollectionSwitcher({
                   setOpen(false);
                   openCreateModal();
                 }}
-                className="flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-indigo-500"
+                className="flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-teal-500"
               >
                 <Plus className="h-3 w-3" />
                 New
@@ -185,7 +185,7 @@ export function AccountCollectionSwitcher({
                     key={col._id}
                     className={`group flex items-center gap-2 rounded-xl p-2 transition ${
                       isSelected
-                        ? "bg-indigo-500/12 ring-1 ring-indigo-500/30"
+                        ? "bg-teal-500/12 ring-1 ring-teal-500/30"
                         : "hover:bg-[var(--bg-subtle)]/80"
                     }`}
                   >
@@ -202,7 +202,7 @@ export function AccountCollectionSwitcher({
                     >
                       <span
                         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-white shadow-sm"
-                        style={{ backgroundColor: col.color || "#6366f1" }}
+                        style={{ backgroundColor: col.color || "#14b8a6" }}
                       >
                         {getInitials(col.name)}
                       </span>
@@ -254,7 +254,7 @@ export function AccountCollectionSwitcher({
                         </span>
                       </span>
                       {isSelected ? (
-                        <Check className="h-4 w-4 shrink-0 text-indigo-400" />
+                        <Check className="h-4 w-4 shrink-0 text-teal-400" />
                       ) : null}
                     </button>
 
@@ -282,7 +282,7 @@ export function AccountCollectionSwitcher({
                   setOpen(false);
                   onSelect?.();
                 }}
-                className="flex items-center gap-1.5 text-xs font-semibold text-indigo-400 hover:underline"
+                className="flex items-center gap-1.5 text-xs font-semibold text-teal-400 hover:underline"
               >
                 <Layers className="h-3.5 w-3.5" />
                 Manage All Collections

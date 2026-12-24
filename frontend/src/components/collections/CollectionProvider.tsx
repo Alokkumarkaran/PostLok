@@ -83,7 +83,7 @@ interface CollectionContextValue {
 }
 
 const DEFAULT_PALETTE = [
-  "#6366f1",
+  "#14b8a6",
   "#ec4899",
   "#10b981",
   "#f59e0b",

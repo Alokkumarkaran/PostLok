@@ -36,7 +36,7 @@ function renderHighlightedText(text: string, activeKeyword: string | null) {
     part.toLowerCase() === activeKeyword.toLowerCase() ? (
       <mark
         key={idx}
-        className="rounded bg-indigo-500/25 px-1 text-indigo-300 ring-1 ring-indigo-500/40"
+        className="rounded bg-teal-500/25 px-1 text-teal-300 ring-1 ring-teal-500/40"
       >
         {part}
       </mark>
@@ -107,7 +107,7 @@ export function MobileFeedPreview({
         <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
           All-Platform Live Preview &amp; Hashtags
         </span>
-        <div className="grid grid-cols-4 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 p-1">
+        <div className="grid w-full grid-cols-2 gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 p-1 sm:w-auto sm:grid-cols-4">
           {(
             [
               { id: "facebook", label: "Facebook" },
@@ -231,7 +231,7 @@ export function MobileFeedPreview({
                   <button
                     type="button"
                     onClick={() => handleCopyBlock("yt-title", ytFmt.title)}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-400 hover:underline"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-400 hover:underline"
                   >
                     {copiedKey === "yt-title" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                     Copy
@@ -253,7 +253,7 @@ export function MobileFeedPreview({
                   <button
                     type="button"
                     onClick={() => handleCopyBlock("yt-desc", ytFmt.description)}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-400 hover:underline"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-400 hover:underline"
                   >
                     {copiedKey === "yt-desc" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                     Copy
@@ -277,7 +277,7 @@ export function MobileFeedPreview({
                   <button
                     type="button"
                     onClick={() => handleCopyBlock("yt-tags", ytFmt.tags.join(", "))}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-400 hover:underline"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-400 hover:underline"
                   >
                     {copiedKey === "yt-tags" ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                     Copy
@@ -344,7 +344,7 @@ export function MobileFeedPreview({
             {/* Card Header */}
             <div className="flex items-center justify-between px-4 py-3">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white">
+                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-teal-500 to-emerald-600 text-xs font-bold text-white">
                   {brandName.slice(0, 2).toUpperCase()}
                 </div>
                 <div>
@@ -482,7 +482,7 @@ export function MobileFeedPreview({
           {/* Platform Hashtag & Copy Strip */}
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3">
             <div className="mb-1.5 flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-indigo-400">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-teal-400">
                 <Hash className="h-3.5 w-3.5" />
                 {previewPlatform === "instagram"
                   ? `Instagram Hashtags (${igFmt.hashtags.length})`
@@ -496,7 +496,7 @@ export function MobileFeedPreview({
                     previewPlatform === "instagram" ? igFmt.fullCaption : fbFmt.text
                   )
                 }
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-400 hover:underline"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-400 hover:underline"
               >
                 {copiedKey === "plat-copy" ? (
                   <>

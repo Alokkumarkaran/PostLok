@@ -12,11 +12,11 @@ export function ActiveCollectionBadge() {
     <Link
       href="/collections"
       title={`Currently working inside "${activeCollection.name}". Click to manage collections.`}
-      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-indigo-500/40 hover:text-[var(--text-primary)]"
+      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:border-teal-500/40 hover:text-[var(--text-primary)]"
     >
       <span
         className="h-2 w-2 rounded-full"
-        style={{ backgroundColor: activeCollection.color || "#6366f1" }}
+        style={{ backgroundColor: activeCollection.color || "#14b8a6" }}
       />
       <span className="max-w-[140px] truncate">{activeCollection.name}</span>
     </Link>

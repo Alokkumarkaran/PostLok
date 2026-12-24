@@ -84,7 +84,7 @@ export function AnalyzedPostsTable({
             onClick={() => setFilter(tab.id)}
             className={`min-h-[36px] rounded-full border px-3 text-xs font-medium transition ${
               filter === tab.id
-                ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-400"
+                ? "border-teal-500/50 bg-teal-500/15 text-teal-400"
                 : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
@@ -118,7 +118,7 @@ export function AnalyzedPostsTable({
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0 flex-1 space-y-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-md bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-indigo-400">
+                      <span className="rounded-md bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-teal-400">
                         {item.platform}
                       </span>
                       {sourceMeta ? (
@@ -157,7 +157,7 @@ export function AnalyzedPostsTable({
                           href={item.originalUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] text-indigo-400 hover:underline"
+                          className="inline-flex items-center gap-1 text-[11px] text-teal-400 hover:underline"
                         >
                           Source <ExternalLink className="h-3 w-3" />
                         </a>
@@ -170,7 +170,7 @@ export function AnalyzedPostsTable({
 
                     {item.agentAnalysis?.whyItPerformed ? (
                       <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-2.5 text-xs">
-                        <span className="font-semibold text-indigo-400">
+                        <span className="font-semibold text-teal-400">
                           Why it performed:{" "}
                         </span>
                         <span className="break-words text-[var(--text-secondary)]">
@@ -204,7 +204,7 @@ export function AnalyzedPostsTable({
                         type="button"
                         disabled={rewritingId === item._id}
                         onClick={() => onRewritePost(item._id)}
-                        className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+                        className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-3.5 text-xs font-semibold text-white transition hover:bg-teal-500 disabled:opacity-50"
                       >
                         {rewritingId === item._id ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />

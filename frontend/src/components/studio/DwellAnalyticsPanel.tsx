@@ -27,10 +27,10 @@ export function DwellAnalyticsPanel({
       </div>
 
       {/* 3 Primary Metric Tiles */}
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 p-3">
           <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-            <Eye className="h-3.5 w-3.5 text-indigo-400" />
+            <Eye className="h-3.5 w-3.5 text-teal-400" />
             Hook Score
           </div>
           <p className="mt-1 font-display text-xl font-bold text-[var(--text-primary)]">
@@ -65,14 +65,14 @@ export function DwellAnalyticsPanel({
       <div>
         <div className="mb-2 flex items-center justify-between">
           <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
-            <Tag className="h-3.5 w-3.5 text-indigo-400" />
+            <Tag className="h-3.5 w-3.5 text-teal-400" />
             Woven Discovery Keywords (tap to highlight in preview)
           </span>
           {activeKeyword ? (
             <button
               type="button"
               onClick={() => onSelectKeyword(null)}
-              className="text-[11px] text-indigo-400 hover:underline"
+              className="text-[11px] text-teal-400 hover:underline"
             >
               Clear
             </button>
@@ -88,8 +88,8 @@ export function DwellAnalyticsPanel({
                 onClick={() => onSelectKeyword(selected ? null : kw)}
                 className={`min-h-[34px] rounded-full border px-3 text-xs font-medium transition ${
                   selected
-                    ? "border-indigo-500 bg-indigo-500/20 text-indigo-300"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-[var(--text-secondary)] hover:border-indigo-500/40"
+                    ? "border-teal-500 bg-teal-500/20 text-teal-300"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 text-[var(--text-secondary)] hover:border-teal-500/40"
                 }`}
               >
                 {kw}
@@ -102,7 +102,7 @@ export function DwellAnalyticsPanel({
       {/* Why This Works */}
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3">
         <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
-          <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+          <Sparkles className="h-3.5 w-3.5 text-teal-400" />
           Why this works
         </div>
         <p className="text-xs leading-relaxed text-[var(--text-secondary)]">

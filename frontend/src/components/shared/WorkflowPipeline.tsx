@@ -148,7 +148,7 @@ export function WorkflowPipeline({
             ) : allCompleted ? (
               <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
             ) : (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-indigo-400" />
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-teal-400" />
             )}
             <span className="truncate font-semibold text-[var(--text-primary)]">
               {statusLabel}
@@ -160,7 +160,7 @@ export function WorkflowPipeline({
                 ? "text-rose-400"
                 : allCompleted
                   ? "text-emerald-400"
-                  : "text-indigo-400"
+                  : "text-teal-400"
             }`}
           >
             {clampedPct}%
@@ -177,7 +177,7 @@ export function WorkflowPipeline({
                 : node.status === "warning"
                   ? "border-amber-500/50 bg-amber-500/15 text-amber-300"
                   : node.status === "running"
-                    ? "border-indigo-500 bg-indigo-500/20 text-indigo-300"
+                    ? "border-teal-500 bg-teal-500/20 text-teal-300"
                     : node.status === "completed"
                       ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-300"
                       : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)]";
@@ -235,7 +235,7 @@ export function WorkflowPipeline({
             ? "border-amber-500/40 bg-[var(--bg-surface)]"
             : allCompleted
               ? "border-emerald-500/40 bg-[var(--bg-surface)]"
-              : "border-indigo-500/35 bg-[var(--bg-surface)]"
+              : "border-teal-500/35 bg-[var(--bg-surface)]"
       }`}
     >
       {/* Top Pipeline Header + Master Progress Track */}
@@ -248,7 +248,7 @@ export function WorkflowPipeline({
                   ? "border-rose-500/40 bg-rose-500/15 text-rose-400"
                   : allCompleted
                     ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-400"
-                    : "border-indigo-500/40 bg-indigo-500/15 text-indigo-400"
+                    : "border-teal-500/40 bg-teal-500/15 text-teal-400"
               }`}
             >
               {hasError || errorNode ? (
@@ -269,13 +269,13 @@ export function WorkflowPipeline({
                 </span>
                 {badgeLabel ? (
                   <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">
-                    <Sparkles className="h-2.5 w-2.5 text-indigo-400" />
+                    <Sparkles className="h-2.5 w-2.5 text-teal-400" />
                     {badgeLabel}
                   </span>
                 ) : null}
                 {isRunning ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold text-indigo-400">
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-400" />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold text-teal-400">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-teal-400" />
                     Live Mapping
                   </span>
                 ) : hasError || errorNode ? (
@@ -313,7 +313,7 @@ export function WorkflowPipeline({
                   ? "bg-rose-500/15 text-rose-400"
                   : allCompleted
                     ? "bg-emerald-500/15 text-emerald-400"
-                    : "bg-indigo-500/15 text-indigo-400"
+                    : "bg-teal-500/15 text-teal-400"
               }`}
             >
               {clampedPct}%
@@ -358,7 +358,7 @@ export function WorkflowPipeline({
                   ? "bg-gradient-to-r from-emerald-500 via-teal-400 to-amber-400"
                   : allCompleted
                     ? "bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-400 shadow-[0_0_12px_rgba(16,185,129,0.4)]"
-                    : "bg-gradient-to-r from-indigo-500 via-violet-500 to-amber-400 shadow-[0_0_12px_rgba(99,102,241,0.45)]"
+                    : "bg-gradient-to-r from-teal-500 via-emerald-500 to-amber-400 shadow-[0_0_12px_rgba(20,184,166,0.45)]"
             }`}
           >
             {isRunning && !hasError && !errorNode ? (
@@ -378,10 +378,10 @@ export function WorkflowPipeline({
 
       {/* n8n Dotted Workflow Canvas + Interactive Mapped Nodes */}
       <div
-        className="relative overflow-x-auto px-4 py-4"
+        className="relative overflow-x-auto px-3 py-3.5 sm:px-4 sm:py-4 [-webkit-overflow-scrolling:touch]"
         style={{
           backgroundImage:
-            "radial-gradient(circle, rgba(148, 163, 184, 0.16) 1px, transparent 1px)",
+            "radial-gradient(circle, rgba(20, 184, 166, 0.16) 1px, transparent 1px)",
           backgroundSize: "16px 16px",
         }}
       >
@@ -402,7 +402,7 @@ export function WorkflowPipeline({
               : isWarning
                 ? "border-amber-500/70 bg-amber-500/10 shadow-sm"
                 : isActive
-                  ? "border-indigo-500 bg-indigo-500/12 shadow-md shadow-indigo-500/20"
+                  ? "border-teal-500 bg-teal-500/12 shadow-md shadow-teal-500/20"
                   : isDone
                     ? "border-emerald-500/45 bg-[var(--bg-surface)]/95"
                     : "border-[var(--border-subtle)] bg-[var(--bg-surface)]/75 opacity-70";
@@ -414,13 +414,13 @@ export function WorkflowPipeline({
                 : isDone
                   ? "bg-emerald-400 ring-emerald-400/30"
                   : isActive
-                    ? "bg-indigo-400 ring-indigo-400/40"
+                    ? "bg-teal-400 ring-teal-400/40"
                     : "bg-[var(--border-subtle)]";
 
             const cableColor = isError || nextStatus === "error"
               ? "bg-rose-500/65"
               : isDone && nextStatus === "running"
-                ? "bg-gradient-to-r from-emerald-400 via-indigo-400 to-indigo-500"
+                ? "bg-gradient-to-r from-emerald-400 via-teal-400 to-teal-500"
                 : isDone && (nextStatus === "completed" || nextStatus === "warning")
                   ? "bg-emerald-500/65"
                   : "bg-[var(--border-subtle)]";
@@ -433,7 +433,7 @@ export function WorkflowPipeline({
                   onClick={() => setManualNodeId(node.id)}
                   className={`group relative flex min-w-[142px] max-w-[185px] flex-1 flex-col rounded-xl border p-2.5 text-left transition hover:-translate-y-0.5 ${cardBorder} ${
                     isSelected
-                      ? "ring-2 ring-indigo-400/60 ring-offset-1 ring-offset-[var(--bg-surface)]"
+                      ? "ring-2 ring-teal-400/60 ring-offset-1 ring-offset-[var(--bg-surface)]"
                       : ""
                   }`}
                 >
@@ -466,7 +466,7 @@ export function WorkflowPipeline({
                             : isWarning
                               ? "bg-amber-500/20 text-amber-400"
                               : isActive
-                                ? "bg-indigo-500/25 text-indigo-400"
+                                ? "bg-teal-500/25 text-teal-400"
                                 : isDone
                                   ? "bg-emerald-500/20 text-emerald-400"
                                   : "bg-[var(--bg-subtle)] text-[var(--text-muted)]"
@@ -484,7 +484,7 @@ export function WorkflowPipeline({
                     ) : isWarning ? (
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                     ) : isActive ? (
-                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-indigo-400" />
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-teal-400" />
                     ) : isDone ? (
                       <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                     ) : (
@@ -516,14 +516,14 @@ export function WorkflowPipeline({
                           isError
                             ? "bg-rose-500/15 text-rose-300"
                             : node.status === "running"
-                              ? "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-400/30"
+                              ? "bg-teal-500/20 text-teal-300 ring-1 ring-teal-400/30"
                               : isDone
                                 ? "bg-emerald-500/15 text-emerald-300"
                                 : "bg-[var(--bg-subtle)] text-[var(--text-muted)]"
                         }`}
                       >
                         {node.status === "running" ? (
-                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-400" />
+                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-teal-400" />
                         ) : null}
                         {node.metric}
                       </span>
@@ -531,7 +531,7 @@ export function WorkflowPipeline({
                   </div>
 
                   {node.status === "running" ? (
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] overflow-hidden rounded-b-xl bg-indigo-500/15">
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2.5px] overflow-hidden rounded-b-xl bg-teal-500/15">
                       <motion.div
                         animate={{ x: ["-100%", "200%"] }}
                         transition={{
@@ -539,7 +539,7 @@ export function WorkflowPipeline({
                           duration: 1.25,
                           ease: "easeInOut",
                         }}
-                        className="h-full w-1/2 bg-gradient-to-r from-transparent via-indigo-400 to-amber-300"
+                        className="h-full w-1/2 bg-gradient-to-r from-transparent via-teal-400 to-amber-300"
                       />
                     </div>
                   ) : null}
@@ -568,7 +568,7 @@ export function WorkflowPipeline({
                             : isDone
                               ? "text-emerald-500/45"
                               : node.status === "running"
-                                ? "text-indigo-500/45"
+                                ? "text-teal-500/45"
                                 : "text-[var(--border-subtle)]"
                         }
                       />
@@ -593,7 +593,7 @@ export function WorkflowPipeline({
                                 ? "text-amber-400"
                                 : isDone
                                   ? "text-emerald-400"
-                                  : "text-indigo-400"
+                                  : "text-teal-400"
                           }
                         />
                       ) : null}
@@ -784,7 +784,7 @@ function PipelineInspectorDrawer({
                 onClick={() => setTab("inspector")}
                 className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${
                   tab === "inspector"
-                    ? "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40"
+                    ? "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -795,7 +795,7 @@ function PipelineInspectorDrawer({
                 onClick={() => setTab("timeline")}
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${
                   tab === "timeline"
-                    ? "bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40"
+                    ? "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -828,14 +828,14 @@ function PipelineInspectorDrawer({
                   className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
                     inspectedNode.status === "error"
                       ? "bg-rose-500/20 text-rose-300"
-                      : "bg-indigo-500/15 text-indigo-300"
+                      : "bg-teal-500/15 text-teal-300"
                   }`}
                 >
                   {inspectedNode.metric}
                 </span>
               ) : null}
               {inspectedNode.ioLabel ? (
-                <span className="font-mono text-[10px] text-indigo-400">
+                <span className="font-mono text-[10px] text-teal-400">
                   {inspectedNode.ioLabel}
                 </span>
               ) : null}
@@ -867,7 +867,7 @@ function PipelineInspectorDrawer({
                             ? "bg-amber-400"
                             : ev.tone === "done"
                               ? "bg-emerald-400"
-                              : "bg-indigo-400"
+                              : "bg-teal-400"
                       }`}
                     />
                     <span
@@ -909,7 +909,7 @@ function PipelineInspectorDrawer({
                 <button
                   type="button"
                   onClick={() => setTab("timeline")}
-                  className="mt-1.5 flex w-full items-center justify-between gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 px-2.5 py-1 text-left font-mono text-[10px] hover:border-indigo-500/40"
+                  className="mt-1.5 flex w-full items-center justify-between gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 px-2.5 py-1 text-left font-mono text-[10px] hover:border-teal-500/40"
                 >
                   <span className="truncate text-[var(--text-secondary)]">
                     <span className="mr-1.5 text-[var(--text-muted)]">
@@ -927,7 +927,7 @@ function PipelineInspectorDrawer({
                       {latestImportantLog.text}
                     </span>
                   </span>
-                  <span className="shrink-0 text-[9.5px] font-semibold text-indigo-400">
+                  <span className="shrink-0 text-[9.5px] font-semibold text-teal-400">
                     All logs →
                   </span>
                 </button>

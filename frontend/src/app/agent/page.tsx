@@ -803,7 +803,7 @@ export default function AgentPage() {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
-              <Bot className="h-5 w-5 shrink-0 text-indigo-400" />
+              <Bot className="h-5 w-5 shrink-0 text-teal-400" />
               Automation Command Center
             </h1>
             <ActiveCollectionBadge />
@@ -830,15 +830,15 @@ export default function AgentPage() {
           <button
             type="button"
             onClick={() => setPasteModalOpen(true)}
-            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-indigo-500/40 sm:flex-initial"
+            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-teal-500/40 sm:flex-initial"
           >
-            <ClipboardPaste className="h-4 w-4 text-indigo-400" />
+            <ClipboardPaste className="h-4 w-4 text-teal-400" />
             Test Paste Post
           </button>
 
           <Link
             href="/analytics"
-            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-indigo-500/40"
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] transition hover:border-teal-500/40"
           >
             <BarChart3 className="h-4 w-4 text-emerald-400" />
             <span className="hidden sm:inline">View Graphs</span>
@@ -848,7 +848,7 @@ export default function AgentPage() {
             type="button"
             disabled={runningAll || config.isRunning}
             onClick={() => handleRunAgent()}
-            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 text-xs font-semibold text-white shadow-md shadow-indigo-500/20 transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-50 sm:flex-initial"
+            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 px-4 text-xs font-semibold text-white shadow-md shadow-teal-500/20 transition hover:from-teal-500 hover:to-emerald-500 disabled:opacity-50 sm:flex-initial"
           >
             {runningAll || config.isRunning ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -899,7 +899,7 @@ export default function AgentPage() {
 
       {/* Live Auto-Pilot Status Banner (Active or Paused) */}
       {config.isEnabled && hasSavedSchedule ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.07] px-4 py-3 text-xs shadow-sm backdrop-blur-md">
           <div className="flex items-center gap-2.5">
             <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
             <div>
@@ -945,7 +945,7 @@ export default function AgentPage() {
           </div>
         </div>
       ) : !config.isEnabled && hasSavedSchedule ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3 text-xs shadow-sm backdrop-blur-md">
           <div className="flex items-center gap-2.5">
             <Pause className="h-4 w-4 text-amber-400" />
             <div>
@@ -1089,7 +1089,7 @@ export default function AgentPage() {
               onClick={() => setActiveTab(tab.id)}
               className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition ${
                 active
-                  ? "bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30 dark:text-indigo-300"
+                  ? "bg-teal-500/15 text-teal-500 ring-1 ring-teal-500/30 dark:text-teal-300"
                   : "text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/70 hover:text-[var(--text-primary)]"
               }`}
             >
@@ -1111,7 +1111,7 @@ export default function AgentPage() {
             <div className="space-y-4">
               {/* Visual 5-Step Flow Strip */}
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
-                <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-indigo-400">
+                <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-teal-400">
                   End-to-End Automated Pipeline
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
@@ -1152,7 +1152,7 @@ export default function AgentPage() {
                 <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5 lg:col-span-7">
                   <div>
                     <h2 className="flex items-center gap-2 font-display text-sm font-semibold sm:text-base">
-                      <Languages className="h-4 w-4 text-indigo-400" />
+                      <Languages className="h-4 w-4 text-teal-400" />
                       Rewrite Language &amp; Facebook Algo Style
                     </h2>
                     <p className="text-xs text-[var(--text-muted)]">
@@ -1174,7 +1174,7 @@ export default function AgentPage() {
                           }
                           className={`min-h-[46px] rounded-xl border text-xs font-semibold transition sm:text-sm ${
                             config.targetLanguage === lang
-                              ? "border-indigo-500 bg-indigo-500/15 text-indigo-500 dark:text-indigo-300"
+                              ? "border-teal-500 bg-teal-500/15 text-teal-500 dark:text-teal-300"
                               : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/55 text-[var(--text-secondary)]"
                           }`}
                         >
@@ -1242,7 +1242,7 @@ export default function AgentPage() {
                           highInteractionMode: e.target.checked,
                         })
                       }
-                      className="h-4 w-4 accent-indigo-600"
+                      className="h-4 w-4 accent-teal-600"
                     />
                     <div>
                       <div className="flex items-center gap-1 font-semibold">
@@ -1264,7 +1264,7 @@ export default function AgentPage() {
                           forceAutoPublish: e.target.checked,
                         })
                       }
-                      className="h-4 w-4 accent-indigo-600"
+                      className="h-4 w-4 accent-teal-600"
                     />
                     <div>
                       <div className="flex items-center gap-1 font-semibold">
@@ -1292,7 +1292,7 @@ export default function AgentPage() {
                     </div>
                   ) : null}
 
-                  <label className="flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl border border-indigo-500/25 bg-indigo-500/8 p-3 text-xs">
+                  <label className="flex min-h-[52px] cursor-pointer items-center gap-3 rounded-xl border border-teal-500/25 bg-teal-500/8 p-3 text-xs">
                     <input
                       type="checkbox"
                       checked={Boolean(config.autoGenerateReels)}
@@ -1301,11 +1301,11 @@ export default function AgentPage() {
                           autoGenerateReels: e.target.checked,
                         })
                       }
-                      className="h-4 w-4 accent-indigo-600"
+                      className="h-4 w-4 accent-teal-600"
                     />
                     <div>
                       <div className="flex items-center gap-1 font-semibold">
-                        <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+                        <Sparkles className="h-3.5 w-3.5 text-teal-400" />
                         Auto 9:16 Reels (5 Distinct Cloudflare Images + Audio)
                       </div>
                       <p className="text-[11px] text-[var(--text-muted)]">
@@ -1324,7 +1324,7 @@ export default function AgentPage() {
                         }
                         className={`flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg text-[11px] font-semibold transition ${
                           config.scheduleMode === "interval"
-                            ? "bg-indigo-500/15 text-indigo-400 ring-1 ring-indigo-500/30"
+                            ? "bg-teal-500/15 text-teal-400 ring-1 ring-teal-500/30"
                             : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         }`}
                       >
@@ -1347,7 +1347,7 @@ export default function AgentPage() {
                         }}
                         className={`flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg text-[11px] font-semibold transition ${
                           config.scheduleMode === "daily_times"
-                            ? "bg-indigo-500/15 text-indigo-400 ring-1 ring-indigo-500/30"
+                            ? "bg-teal-500/15 text-teal-400 ring-1 ring-teal-500/30"
                             : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         }`}
                       >
@@ -1403,8 +1403,8 @@ export default function AgentPage() {
                                 }}
                                 className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
                                   active
-                                    ? "border-indigo-500/50 bg-indigo-500/15 text-indigo-400"
-                                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-indigo-500/35"
+                                    ? "border-teal-500/50 bg-teal-500/15 text-teal-400"
+                                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-teal-500/35"
                                 }`}
                               >
                                 {preset.label}
@@ -1420,7 +1420,7 @@ export default function AgentPage() {
                             value={customTimeInput}
                             onChange={(e) => setCustomTimeInput(e.target.value)}
                             aria-label="Pick custom daily post time"
-                            className="min-h-[38px] flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold outline-none focus:border-indigo-500"
+                            className="min-h-[38px] flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold outline-none focus:border-teal-500"
                           />
                           <button
                             type="button"
@@ -1436,7 +1436,7 @@ export default function AgentPage() {
                                 isEnabled: true,
                               });
                             }}
-                            className="flex min-h-[38px] items-center gap-1 rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40"
+                            className="flex min-h-[38px] items-center gap-1 rounded-lg bg-teal-600 px-3 text-xs font-semibold text-white hover:bg-teal-500 disabled:opacity-40"
                           >
                             <Plus className="h-3.5 w-3.5" />
                             Add Time
@@ -1498,7 +1498,7 @@ export default function AgentPage() {
                       <>
                         <div className="flex items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5 font-semibold">
-                            <Timer className="h-3.5 w-3.5 text-indigo-400" />
+                            <Timer className="h-3.5 w-3.5 text-teal-400" />
                             Run Automatically Every
                           </span>
                           <select
@@ -1543,7 +1543,7 @@ export default function AgentPage() {
                             value={customMinutesInput}
                             onChange={(e) => setCustomMinutesInput(e.target.value)}
                             placeholder="Custom minutes (e.g. 45)"
-                            className="min-h-[38px] flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs outline-none focus:border-indigo-500"
+                            className="min-h-[38px] flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs outline-none focus:border-teal-500"
                           />
                           <button
                             type="button"
@@ -1554,7 +1554,7 @@ export default function AgentPage() {
                                 intervalMinutes: Number(customMinutesInput),
                               })
                             }
-                            className="min-h-[38px] rounded-lg bg-indigo-600 px-3 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40"
+                            className="min-h-[38px] rounded-lg bg-teal-600 px-3 text-xs font-semibold text-white hover:bg-teal-500 disabled:opacity-40"
                           >
                             Set Timer
                           </button>
@@ -1581,7 +1581,7 @@ export default function AgentPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTab("sources")}
-                  className="min-h-[40px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3.5 text-xs font-semibold text-indigo-400 hover:border-indigo-500/40"
+                  className="min-h-[40px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-3.5 text-xs font-semibold text-teal-400 hover:border-teal-500/40"
                 >
                   Manage Sources →
                 </button>

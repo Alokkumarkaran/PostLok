@@ -113,7 +113,7 @@ export default function SettingsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
-            <SettingsIcon className="h-5 w-5 text-indigo-400" />
+            <SettingsIcon className="h-5 w-5 text-teal-400" />
             Integrations &amp; System Health
           </h1>
           <p className="text-xs text-[var(--text-secondary)] sm:text-sm">
@@ -124,7 +124,7 @@ export default function SettingsPage() {
         <button
           type="button"
           onClick={() => checkHealth(true)}
-          className="flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-xs font-semibold hover:border-indigo-500/40"
+          className="flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-xs font-semibold hover:border-teal-500/40"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           Re-check Connections
@@ -133,11 +133,11 @@ export default function SettingsPage() {
 
       {/* Active Collection Quick Banner */}
       {activeCollection ? (
-        <div className="flex flex-col gap-3 rounded-2xl border border-indigo-500/25 bg-indigo-500/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-2xl border border-teal-500/25 bg-teal-500/5 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
             <span
               className="h-3 w-3 shrink-0 rounded-full"
-              style={{ backgroundColor: activeCollection.color || "#6366f1" }}
+              style={{ backgroundColor: activeCollection.color || "#14b8a6" }}
             />
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
@@ -152,14 +152,14 @@ export default function SettingsPage() {
             <button
               type="button"
               onClick={() => openEditModal(activeCollection)}
-              className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 text-xs font-semibold text-white hover:bg-indigo-500"
+              className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 text-xs font-semibold text-white hover:bg-teal-500"
             >
               <Edit3 className="h-3.5 w-3.5" />
               Edit Collection APIs
             </button>
             <Link
               href="/collections"
-              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold hover:border-indigo-500/40"
+              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold hover:border-teal-500/40"
             >
               <Layers className="h-3.5 w-3.5" />
               All Accounts
@@ -204,7 +204,7 @@ export default function SettingsPage() {
                 </div>
                 <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all"
+                    className="h-full rounded-full bg-gradient-to-r from-teal-500 to-emerald-500 transition-all"
                     style={{ width: `${(readyCount / totalCount) * 100}%` }}
                   />
                 </div>
@@ -239,7 +239,7 @@ export default function SettingsPage() {
           <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <Sparkles className="h-5 w-5 text-indigo-400" />
+                <Sparkles className="h-5 w-5 text-teal-400" />
                 <h2 className="font-display text-base font-semibold">
                   Google Gemini (@google/genai)
                 </h2>
@@ -293,7 +293,7 @@ export default function SettingsPage() {
           <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <Webhook className="h-5 w-5 text-violet-400" />
+                <Webhook className="h-5 w-5 text-amber-400" />
                 <h2 className="font-display text-base font-semibold">
                   Social Scraper Adapter
                 </h2>
@@ -475,7 +475,7 @@ export default function SettingsPage() {
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/15 text-sm font-bold text-indigo-400">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-500/15 text-sm font-bold text-teal-400">
                 {user.avatarInitials}
               </div>
               <div>
@@ -483,7 +483,7 @@ export default function SettingsPage() {
                   <h2 className="font-display text-sm font-semibold">
                     {user.name}
                   </h2>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-indigo-400">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-teal-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-teal-400">
                     <ShieldCheck className="h-3 w-3" />
                     {user.role}
                   </span>
@@ -517,7 +517,7 @@ export default function SettingsPage() {
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                   placeholder="Current password"
-                  className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 pl-9 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-indigo-500"
+                  className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 pl-9 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-teal-500"
                 />
               </div>
             </div>
@@ -533,7 +533,7 @@ export default function SettingsPage() {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="New strong password"
-                  className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 pl-9 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-indigo-500"
+                  className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 pl-9 pr-3 text-xs text-[var(--text-primary)] outline-none focus:border-teal-500"
                 />
               </div>
             </div>
@@ -542,7 +542,7 @@ export default function SettingsPage() {
               <button
                 type="submit"
                 disabled={updatingPw}
-                className="min-h-[42px] w-full rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+                className="min-h-[42px] w-full rounded-xl bg-teal-600 px-4 text-xs font-semibold text-white transition hover:bg-teal-500 disabled:opacity-50"
               >
                 {updatingPw ? "Updating..." : "Update Password"}
               </button>

@@ -468,7 +468,7 @@ export function VideoStudioCard({
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-indigo-400">
+          <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-teal-400">
             <Film className="h-3.5 w-3.5" />
             FFmpeg 9:16 Multi-Scene MP4 Reel Studio
           </span>
@@ -484,12 +484,12 @@ export function VideoStudioCard({
             type="button"
             disabled={isRefreshingPlan || isGeneratingScenes}
             onClick={handleRefreshAiMotionPlan}
-            className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-indigo-500/40 disabled:opacity-50"
+            className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-teal-500/40 disabled:opacity-50"
           >
             {isRefreshingPlan ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+              <Sparkles className="h-3.5 w-3.5 text-teal-400" />
             )}
             AI Sync Script
           </button>
@@ -514,8 +514,8 @@ export function VideoStudioCard({
 
       {/* Live Rendering Loader OR Server-Rendered MP4 Player */}
       {isGeneratingScenes || isRendering ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-indigo-500/30 bg-indigo-500/5 p-6 text-center">
-          <Loader2 className="mb-2.5 h-7 w-7 animate-spin text-indigo-400" />
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-teal-500/30 bg-teal-500/5 p-6 text-center">
+          <Loader2 className="mb-2.5 h-7 w-7 animate-spin text-teal-400" />
           <p className="text-xs font-semibold text-[var(--text-primary)]">
             {isGeneratingScenes
               ? "Generating 5 distinct Cloudflare 9:16 images & rendering FFmpeg MP4..."
@@ -542,7 +542,7 @@ export function VideoStudioCard({
             <button
               type="button"
               onClick={handleTogglePreviewSound}
-              className="absolute right-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-white/25 bg-black/75 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-md transition hover:bg-indigo-600"
+              className="absolute right-2.5 top-2.5 flex items-center gap-1.5 rounded-full border border-white/25 bg-black/75 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-md transition hover:bg-teal-600"
             >
               {isPreviewMuted ? (
                 <>
@@ -589,7 +589,7 @@ export function VideoStudioCard({
               <a
                 href={mediaUrl(renderedVideoUrl)}
                 download={`postlok-reel-9x16-${post._id}.mp4`}
-                className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:border-indigo-500/40"
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:border-teal-500/40"
               >
                 <Download className="h-3.5 w-3.5" />
                 Download 9:16 (.MP4)
@@ -600,7 +600,7 @@ export function VideoStudioCard({
                   type="button"
                   disabled={isPublishingVideo}
                   onClick={handlePublishVideo}
-                  className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                  className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-4 text-xs font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
                 >
                   {isPublishingVideo ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -619,7 +619,7 @@ export function VideoStudioCard({
         </div>
       ) : (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-subtle)]/30 p-6 text-center">
-          <Film className="mb-2 h-6 w-6 text-indigo-400" />
+          <Film className="mb-2 h-6 w-6 text-teal-400" />
           <p className="text-xs font-medium text-[var(--text-primary)]">
             {hasRenderableAssets
               ? "Click below to render your FFmpeg 9:16 MP4 Reel with synced audio & captions"
@@ -635,19 +635,19 @@ export function VideoStudioCard({
         </div>
       ) : null}
 
-      {/* 5-Scene Storyboard Strip */}
+      {/* Dynamic Scene Storyboard Strip */}
       <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/35 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            5-Scene Storyboard (Combined Into 1 FFmpeg MP4)
+            {scenes.length || 5}-Scene Storyboard (Combined Into 1 FFmpeg MP4)
           </span>
           <span className="text-[10px] text-[var(--text-muted)]">
             Edit any scene caption, voiceover or prompt then click Re-render MP4
           </span>
         </div>
 
-        <div className="grid grid-cols-5 gap-2">
-          {scenes.slice(0, 5).map((sc, idx) => {
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
+          {scenes.slice(0, 9).map((sc, idx) => {
             const active = idx === selectedSceneIdx;
             return (
               <button
@@ -656,8 +656,8 @@ export function VideoStudioCard({
                 onClick={() => setSelectedSceneIdx(idx)}
                 className={`group relative overflow-hidden rounded-xl border text-left transition ${
                   active
-                    ? "border-indigo-500 ring-2 ring-indigo-500/30"
-                    : "border-[var(--border-subtle)] hover:border-indigo-500/40"
+                    ? "border-teal-500 ring-2 ring-teal-500/30"
+                    : "border-[var(--border-subtle)] hover:border-teal-500/40"
                 }`}
               >
                 <div className="aspect-[9/16] w-full bg-[var(--bg-surface)]">
@@ -696,7 +696,7 @@ export function VideoStudioCard({
                       caption: e.target.value,
                     })
                   }
-                  className="min-h-[38px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-indigo-500"
+                  className="min-h-[38px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-teal-500"
                 />
               </div>
               <div>
@@ -712,7 +712,7 @@ export function VideoStudioCard({
                     })
                   }
                   placeholder="Power word"
-                  className="min-h-[38px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-amber-500 outline-none focus:border-indigo-500 dark:text-amber-300"
+                  className="min-h-[38px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-amber-500 outline-none focus:border-teal-500 dark:text-amber-300"
                 />
               </div>
             </div>
@@ -729,7 +729,7 @@ export function VideoStudioCard({
                     voiceoverLine: e.target.value,
                   })
                 }
-                className="min-h-[38px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-indigo-500"
+                className="min-h-[38px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] outline-none focus:border-teal-500"
               />
             </div>
 
@@ -745,7 +745,7 @@ export function VideoStudioCard({
                     imagePrompt: e.target.value,
                   })
                 }
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[11px] leading-relaxed text-[var(--text-secondary)] outline-none focus:border-indigo-500"
+                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[11px] leading-relaxed text-[var(--text-secondary)] outline-none focus:border-teal-500"
               />
             </div>
           </div>
@@ -796,7 +796,7 @@ export function VideoStudioCard({
             <button
               type="button"
               onClick={handleCopyVideoPrompt}
-              className="flex items-center gap-1 text-[11px] font-medium text-indigo-400 hover:underline"
+              className="flex items-center gap-1 text-[11px] font-medium text-teal-400 hover:underline"
             >
               {copiedPrompt ? (
                 <>
@@ -836,7 +836,7 @@ export function VideoStudioCard({
             onVideoPlanChange?.({ videoHookOverlay: e.target.value });
           }}
           placeholder="e.g. 90% लोग यह गलती करते हैं"
-          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs font-medium text-[var(--text-primary)] outline-none focus:border-indigo-500"
+          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3 text-xs font-medium text-[var(--text-primary)] outline-none focus:border-teal-500"
         />
       </div>
 
@@ -855,7 +855,7 @@ export function VideoStudioCard({
                 onClick={() => setAccentColor(preset.hex)}
                 className={`h-5 w-5 rounded-full border-2 transition ${
                   accentColor.toLowerCase() === preset.hex.toLowerCase()
-                    ? "scale-110 border-white ring-2 ring-indigo-500"
+                    ? "scale-110 border-white ring-2 ring-teal-500"
                     : "border-transparent opacity-80 hover:opacity-100"
                 }`}
                 style={{ backgroundColor: preset.hex }}
@@ -930,7 +930,7 @@ export function VideoStudioCard({
             className={`flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
               isRecordingMic
                 ? "animate-pulse border-rose-500 bg-rose-600 text-white"
-                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-indigo-500/40"
+                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-teal-500/40"
             }`}
           >
             {isRecordingMic ? (
@@ -952,7 +952,7 @@ export function VideoStudioCard({
         type="button"
         disabled={isRendering || isGeneratingScenes || !hasRenderableAssets}
         onClick={handleRenderFfmpegMp4}
-        className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 text-xs font-semibold text-white shadow-md shadow-indigo-500/20 transition hover:from-indigo-500 hover:to-violet-500 disabled:opacity-50"
+        className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 px-4 text-xs font-semibold text-white shadow-md shadow-teal-500/20 transition hover:from-teal-500 hover:to-emerald-500 disabled:opacity-50"
       >
         {isRendering ? (
           <>

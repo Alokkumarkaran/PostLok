@@ -66,6 +66,7 @@ const DEFAULT_INPUT: StudioGenerateInput = {
 function StudioWorkspaceInner() {
   const searchParams = useSearchParams();
   const postIdFromUrl = searchParams.get("postId");
+  const fromTrend = searchParams.get("fromTrend");
   const { toast } = useToast();
   const { confirmDelete } = useConfirmDelete();
   const { confirmPublish } = useConfirmPublish();
@@ -159,6 +160,60 @@ function StudioWorkspaceInner() {
       .catch(() => {});
   }, [postIdFromUrl]);
 
+  useEffect(() => {
+    if (!fromTrend || typeof window === "undefined") return;
+    let active = true;
+    const applyTrendPrefill = async () => {
+      await Promise.resolve();
+      if (!active) return;
+      try {
+        const raw = window.sessionStorage.getItem("postlok_studio_prefill");
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as {
+          headline?: string;
+          source?: string;
+          url?: string;
+          area?: string;
+          lang?: "en" | "hi";
+          hook?: string;
+          shortCaption?: string;
+          videoAngle?: string;
+          contextNotes?: string;
+        };
+        if (!parsed.headline) return;
+
+        const lines = [
+          parsed.headline,
+          parsed.source ? `Source: ${parsed.source}${parsed.area ? ` (${parsed.area})` : ""}` : "",
+          parsed.hook ? `Viral Hook: ${parsed.hook}` : "",
+          parsed.shortCaption ? `Angle: ${parsed.shortCaption}` : "",
+          parsed.videoAngle ? `Reel Script Angle: ${parsed.videoAngle}` : "",
+          parsed.contextNotes ? parsed.contextNotes : "",
+        ].filter(Boolean);
+
+        setInput((prev) => ({
+          ...prev,
+          mode: "idea",
+          inputRaw: lines.join("\n"),
+          postUrl: "",
+          language: parsed.lang === "hi" ? "Hindi" : "English",
+        }));
+        window.sessionStorage.removeItem("postlok_studio_prefill");
+        toast({
+          title: "Loaded Local Trend into Studio",
+          description: parsed.headline,
+          kind: "success",
+        });
+      } catch {
+        // Ignore malformed trend handoff payload
+      }
+    };
+    void applyTrendPrefill();
+    return () => {
+      active = false;
+    };
+  }, [fromTrend, toast]);
+
   const handleExtractUrl = async (url: string) => {
     if (!url.trim()) return;
     setIsExtractingUrl(true);
@@ -219,9 +274,16 @@ function StudioWorkspaceInner() {
         : `job-${Date.now()}`;
 
     let latestObservedStep = 0;
+    const abortCtrl = new AbortController();
+    const requestTimeout = setTimeout(() => {
+      abortCtrl.abort(
+        new Error("Studio generation timed out after 4 minutes. Please try again.")
+      );
+    }, 240_000);
+
     setReelStatus({
       stage: "scenes",
-      progress: 10,
+      progress: 4,
       message: "Stage 1/5: Checking last 15 posts in MongoDB for uniqueness...",
     });
 
@@ -253,7 +315,7 @@ function StudioWorkspaceInner() {
                   : nextStep >= 3
                     ? "audio"
                     : "scenes",
-            progress: prog.progressPct ?? 12,
+            progress: prog.progressPct ?? 6,
             message: prog.message || "Running AI & FFmpeg pipeline...",
           });
         }
@@ -271,6 +333,7 @@ function StudioWorkspaceInner() {
       const res = await apiFetch("/api/studio/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: abortCtrl.signal,
         body: JSON.stringify({ ...input, customKeywords, jobId }),
       });
 
@@ -339,6 +402,7 @@ function StudioWorkspaceInner() {
         kind: "error",
       });
     } finally {
+      clearTimeout(requestTimeout);
       clearInterval(pollTimer);
       setIsGenerating(false);
     }
@@ -749,9 +813,9 @@ function StudioWorkspaceInner() {
             <button
               type="button"
               onClick={handleSaveEdits}
-              className="flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] shadow-sm transition hover:border-indigo-500/40"
+              className="flex min-h-[44px] items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--text-primary)] shadow-sm transition hover:border-teal-500/40"
             >
-              <BookmarkPlus className="h-4 w-4 text-indigo-400" />
+              <BookmarkPlus className="h-4 w-4 text-teal-400" />
               Save Edits
             </button>
 
@@ -759,7 +823,7 @@ function StudioWorkspaceInner() {
               type="button"
               disabled={isPublishing}
               onClick={handlePublishToPlatforms}
-              className="flex min-h-[44px] items-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white shadow-sm shadow-indigo-500/20 transition hover:bg-indigo-500 disabled:opacity-50"
+              className="flex min-h-[44px] items-center gap-2 rounded-xl bg-teal-600 px-4 text-xs font-semibold text-white shadow-sm shadow-teal-500/20 transition hover:bg-teal-500 disabled:opacity-50"
             >
               {isPublishing ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -776,66 +840,53 @@ function StudioWorkspaceInner() {
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         <Link
           href="/vault"
-          className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-3.5 transition hover:border-indigo-500/35"
+          className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-4 py-3.5 shadow-[0_2px_12px_-6px_rgba(0,0,0,0.28)] transition hover:-translate-y-0.5 hover:border-teal-500/35"
         >
           <div className="min-w-0">
             <p className="text-[11px] text-[var(--text-muted)]">Saved in Vault</p>
-            <p className="mt-0.5 font-display text-lg font-bold">{vaultCounts.total}</p>
+            <p className="mt-0.5 font-display text-lg font-bold tabular-nums">{vaultCounts.total}</p>
           </div>
-          <Archive className="h-4 w-4 shrink-0 text-indigo-400" />
+          <Archive className="h-4 w-4 shrink-0 text-teal-400" />
         </Link>
 
         <Link
           href="/vault"
-          className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-3.5 transition hover:border-indigo-500/35"
+          className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-4 py-3.5 shadow-[0_2px_12px_-6px_rgba(0,0,0,0.28)] transition hover:-translate-y-0.5 hover:border-teal-500/35"
         >
           <div className="min-w-0">
             <p className="text-[11px] text-[var(--text-muted)]">Ready to Post</p>
-            <p className="mt-0.5 font-display text-lg font-bold">{vaultCounts.ready}</p>
+            <p className="mt-0.5 font-display text-lg font-bold tabular-nums">{vaultCounts.ready}</p>
           </div>
           <Sparkles className="h-4 w-4 shrink-0 text-amber-400" />
         </Link>
 
         <Link
           href="/vault"
-          className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-3.5 transition hover:border-indigo-500/35"
+          className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-4 py-3.5 shadow-[0_2px_12px_-6px_rgba(0,0,0,0.28)] transition hover:-translate-y-0.5 hover:border-teal-500/35"
         >
           <div className="min-w-0">
-            <p className="text-[11px] text-[var(--text-muted)]">Published FB</p>
-            <p className="mt-0.5 font-display text-lg font-bold">{vaultCounts.posted}</p>
+            <p className="text-[11px] text-[var(--text-muted)]">Published</p>
+            <p className="mt-0.5 font-display text-lg font-bold tabular-nums">{vaultCounts.posted}</p>
           </div>
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
         </Link>
 
         <Link
           href="/voices"
-          className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 p-3.5 transition hover:border-indigo-500/35"
+          className="flex items-center justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 px-4 py-3.5 shadow-[0_2px_12px_-6px_rgba(0,0,0,0.28)] transition hover:-translate-y-0.5 hover:border-teal-500/35"
         >
           <div className="min-w-0">
             <p className="text-[11px] text-[var(--text-muted)]">Brand Voices</p>
-            <p className="mt-0.5 font-display text-lg font-bold">{voices.length}</p>
+            <p className="mt-0.5 font-display text-lg font-bold tabular-nums">{voices.length}</p>
           </div>
-          <Mic2 className="h-4 w-4 shrink-0 text-violet-400" />
+          <Mic2 className="h-4 w-4 shrink-0 text-amber-400" />
         </Link>
       </div>
 
       {/* Interactive n8n Workflow Pipeline (Prompts -> 5× CF Images -> Audio -> FFmpeg MP4 + Errors) */}
       {isGenerating || reelStatus.stage !== "idle" ? (
         <GenerationProgress
-          activeStep={
-            reelStatus.stage === "done"
-              ? 5
-              : Math.max(
-                  progressStep,
-                  reelStatus.stage === "rendering"
-                    ? 4
-                    : reelStatus.stage === "audio"
-                      ? 3
-                      : reelStatus.stage === "scenes"
-                        ? 2
-                        : 0
-                )
-          }
+          activeStep={reelStatus.stage === "done" ? 5 : progressStep}
           progressPct={reelStatus.progress}
           statusLabel={
             reelStatus.message ||
@@ -887,7 +938,7 @@ function StudioWorkspaceInner() {
         <div className="min-w-0 space-y-4 lg:col-span-7 2xl:col-span-8">
           {!activePost && !isGenerating ? (
             <div className="flex min-h-[380px] flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 p-6 text-center sm:p-8">
-              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/12 text-indigo-400">
+              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-500/12 text-teal-400">
                 <Sparkles className="h-6 w-6" />
               </div>
               <h2 className="font-display text-base font-semibold">
@@ -911,7 +962,7 @@ function StudioWorkspaceInner() {
                   onClick={() => setWorkspaceTab("editor")}
                   className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition ${
                     workspaceTab === "editor"
-                      ? "bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30 dark:text-indigo-300"
+                      ? "bg-teal-500/15 text-teal-500 ring-1 ring-teal-500/30 dark:text-teal-300"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -923,7 +974,7 @@ function StudioWorkspaceInner() {
                   onClick={() => setWorkspaceTab("visual")}
                   className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition ${
                     workspaceTab === "visual"
-                      ? "bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30 dark:text-indigo-300"
+                      ? "bg-teal-500/15 text-teal-500 ring-1 ring-teal-500/30 dark:text-teal-300"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -935,7 +986,7 @@ function StudioWorkspaceInner() {
                   onClick={() => setWorkspaceTab("video")}
                   className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition ${
                     workspaceTab === "video"
-                      ? "bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30 dark:text-indigo-300"
+                      ? "bg-teal-500/15 text-teal-500 ring-1 ring-teal-500/30 dark:text-teal-300"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -947,7 +998,7 @@ function StudioWorkspaceInner() {
                   onClick={() => setWorkspaceTab("preview")}
                   className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition ${
                     workspaceTab === "preview"
-                      ? "bg-indigo-500/15 text-indigo-500 ring-1 ring-indigo-500/30 dark:text-indigo-300"
+                      ? "bg-teal-500/15 text-teal-500 ring-1 ring-teal-500/30 dark:text-teal-300"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >

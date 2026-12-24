@@ -64,7 +64,7 @@ export function AgentRunLogs({
                         run.status === "completed"
                           ? "bg-emerald-500/15 text-emerald-500"
                           : run.status === "running"
-                            ? "bg-indigo-500/15 text-indigo-400"
+                            ? "bg-teal-500/15 text-teal-400"
                             : run.status === "partial_error"
                               ? "bg-amber-500/15 text-amber-500"
                               : "bg-rose-500/15 text-rose-400"

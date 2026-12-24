@@ -97,7 +97,7 @@ export default function AnalyticsPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="flex flex-wrap items-center gap-2 font-display text-xl font-bold tracking-tight sm:text-2xl">
-            <BarChart3 className="h-5 w-5 shrink-0 text-indigo-400" />
+            <BarChart3 className="h-5 w-5 shrink-0 text-teal-400" />
             Post Analytics &amp; Performance Graphs
             <ActiveCollectionBadge />
           </h1>
@@ -109,7 +109,7 @@ export default function AnalyticsPage() {
         <button
           type="button"
           onClick={loadAnalytics}
-          className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-xs font-semibold hover:border-indigo-500/40"
+          className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-xs font-semibold hover:border-teal-500/40"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           Refresh Graphs
@@ -131,7 +131,7 @@ export default function AnalyticsPage() {
           <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-5">
             <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4">
               <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-                <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+                <Sparkles className="h-3.5 w-3.5 text-teal-400" />
                 Total Created
               </div>
               <p className="mt-1 font-display text-2xl font-bold">{s.totalGenerated}</p>
@@ -202,7 +202,7 @@ export default function AnalyticsPage() {
                 </div>
                 <div className="flex items-center gap-3 text-[11px]">
                   <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-indigo-500" /> Hook
+                    <span className="h-2.5 w-2.5 rounded-sm bg-teal-500" /> Hook
                   </span>
                   <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
                     <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> Human
@@ -229,7 +229,7 @@ export default function AnalyticsPage() {
                             initial={{ height: 0 }}
                             animate={{ height: `${Math.max(8, item.hookScore)}%` }}
                             transition={{ duration: 0.45, delay: idx * 0.03 }}
-                            className="w-2.5 rounded-t-md bg-indigo-500/90 transition group-hover:bg-indigo-400 sm:w-3.5"
+                            className="w-2.5 rounded-t-md bg-teal-500/90 transition group-hover:bg-teal-400 sm:w-3.5"
                           />
                           <motion.div
                             initial={{ height: 0 }}
@@ -246,7 +246,7 @@ export default function AnalyticsPage() {
                   </div>
 
                   {hoveredIdx !== null && data.recentPerformance[hoveredIdx] ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/25 bg-indigo-500/5 px-3 py-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-500/25 bg-teal-500/5 px-3 py-2 text-xs">
                       <span className="truncate font-medium text-[var(--text-primary)]">
                         {data.recentPerformance[hoveredIdx].hookPreview}...
                       </span>
@@ -282,7 +282,7 @@ export default function AnalyticsPage() {
                   {
                     label: "Fetched & Analyzed Source Posts",
                     value: s.totalFetchedPosts,
-                    color: "from-sky-500 to-indigo-500",
+                    color: "from-sky-500 to-teal-500",
                   },
                   {
                     label: "Noise & Ads Automatically Blocked",
@@ -292,7 +292,7 @@ export default function AnalyticsPage() {
                   {
                     label: "Original Posts Rewritten & Crafted",
                     value: s.totalGenerated,
-                    color: "from-indigo-500 to-violet-500",
+                    color: "from-teal-500 to-emerald-500",
                   },
                   {
                     label: "Published Directly to Facebook",
@@ -351,7 +351,7 @@ export default function AnalyticsPage() {
                         </div>
                         <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                           <div
-                            className="h-full rounded-full bg-indigo-500"
+                            className="h-full rounded-full bg-teal-500"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -385,7 +385,7 @@ export default function AnalyticsPage() {
                         </div>
                         <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                           <div
-                            className="h-full rounded-full bg-violet-500"
+                            className="h-full rounded-full bg-amber-500"
                             style={{ width: `${pct}%` }}
                           />
                         </div>
@@ -411,7 +411,7 @@ export default function AnalyticsPage() {
               </div>
               <Link
                 href="/vault"
-                className="text-xs font-semibold text-indigo-400 hover:underline"
+                className="text-xs font-semibold text-teal-400 hover:underline"
               >
                 View All in Vault
               </Link>
@@ -427,11 +427,11 @@ export default function AnalyticsPage() {
                   <Link
                     key={p._id}
                     href={`/studio?postId=${p._id}`}
-                    className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3 transition hover:border-indigo-500/40 sm:flex-row sm:items-center"
+                    className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3 transition hover:border-teal-500/40 sm:flex-row sm:items-center"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                        <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-bold text-indigo-400">
+                        <span className="rounded bg-teal-500/15 px-1.5 py-0.5 font-bold text-teal-400">
                           #{idx + 1}
                         </span>
                         <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 capitalize text-[var(--text-secondary)]">
@@ -450,7 +450,7 @@ export default function AnalyticsPage() {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-3 text-xs">
-                      <span className="font-medium text-indigo-400">
+                      <span className="font-medium text-teal-400">
                         Hook {p.hookScore}
                       </span>
                       <span className="font-medium text-emerald-500">
