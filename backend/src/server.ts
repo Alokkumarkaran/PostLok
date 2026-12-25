@@ -11,6 +11,7 @@ import { agentRouter } from "./routes/agent.routes";
 import { analyticsRouter } from "./routes/analytics.routes";
 import { authRouter } from "./routes/auth.routes";
 import { collectionsRouter } from "./routes/collections.routes";
+import { commentsRouter } from "./routes/comments.routes";
 import { cronRouter } from "./routes/cron.routes";
 import { healthRouter } from "./routes/health.routes";
 import { studioRouter } from "./routes/studio.routes";
@@ -22,6 +23,10 @@ import {
   ensureSchedulerRunning,
   stopScheduler,
 } from "./services/automationScheduler";
+import {
+  ensureCommentSchedulerRunning,
+  stopCommentScheduler,
+} from "./services/commentReplyService";
 import { sendApiError } from "./utils/apiHelpers";
 
 const backendRoot = resolveBackendRoot();
@@ -97,6 +102,7 @@ app.use("/api/collections", requireAuth, collectionsRouter);
 app.use("/api/studio", requireAuth, attachCollection, studioRouter);
 app.use("/api/upload", requireAuth, attachCollection, uploadRouter);
 app.use("/api/agent", requireAuth, attachCollection, agentRouter);
+app.use("/api/comments", requireAuth, attachCollection, commentsRouter);
 app.use("/api/vault", requireAuth, attachCollection, vaultRouter);
 app.use("/api/voices", requireAuth, attachCollection, voicesRouter);
 app.use("/api/analytics", requireAuth, attachCollection, analyticsRouter);
@@ -115,9 +121,11 @@ app.use(
   }
 );
 
-const server = app.listen(port, () => {
-  console.log(`[PostLok Backend] Listening on http://localhost:${port}`);
+const host = process.env.HOST?.trim() || "0.0.0.0";
+const server = app.listen(port, host, () => {
+  console.log(`[PostLok Backend] Listening on http://localhost:${port} (bound to ${host})`);
   ensureSchedulerRunning();
+  ensureCommentSchedulerRunning();
 });
 
 let shuttingDown = false;
@@ -126,6 +134,7 @@ function gracefulShutdown(signal: string) {
   shuttingDown = true;
   console.log(`[PostLok Backend] ${signal} received; shutting down cleanly...`);
   stopScheduler();
+  stopCommentScheduler();
   server.close(() => {
     void mongoose.connection
       .close()

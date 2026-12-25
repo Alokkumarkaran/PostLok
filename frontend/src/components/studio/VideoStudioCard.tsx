@@ -14,6 +14,7 @@ import {
   Sparkles,
   Square,
   Trash2,
+  Upload,
   Volume2,
   VolumeX,
   Wand2,
@@ -30,6 +31,7 @@ import {
 import { PlatformPublishSelector } from "@frontend/components/shared/PlatformPublishSelector";
 import { PublishOutcomesList } from "@frontend/components/shared/PublishOutcomesList";
 import {
+  readAudioFileAsDataUrl,
   startMicRecording,
   type MicRecorderHandle,
 } from "@frontend/lib/browserAudio";
@@ -122,6 +124,13 @@ export function VideoStudioCard({
   const [isPreviewMuted, setIsPreviewMuted] = useState(true);
   const [isRecordingMic, setIsRecordingMic] = useState(false);
   const [customVoiceoverDataUrl, setCustomVoiceoverDataUrl] = useState<string>("");
+  const [customVoiceoverName, setCustomVoiceoverName] = useState<string>("");
+  const [voiceStatus, setVoiceStatus] = useState<{
+    localTtsConfigured: boolean;
+    hasSavedVoiceSample: boolean;
+  } | null>(null);
+  const [voiceWarningMsg, setVoiceWarningMsg] = useState<string>("");
+  const [copiedVoiceScript, setCopiedVoiceScript] = useState(false);
   const recorderHandleRef = useRef<MicRecorderHandle | null>(null);
 
   const [isGeneratingScenes, setIsGeneratingScenes] = useState(false);
@@ -154,8 +163,53 @@ export function VideoStudioCard({
       setSelectedSceneIdx(0);
       setRenderError("");
       setCustomVoiceoverDataUrl("");
+      setCustomVoiceoverName("");
+      setVoiceWarningMsg("");
     }
   }, [post]);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch("/api/studio/voice-status")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled && typeof d?.localTtsConfigured === "boolean") {
+          setVoiceStatus({
+            localTtsConfigured: d.localTtsConfigured,
+            hasSavedVoiceSample: Boolean(d.hasSavedVoiceSample),
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [post._id]);
+
+  const handleUploadCustomVoice = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const dataUrl = await readAudioFileAsDataUrl(file, 8 * 1024 * 1024);
+      setCustomVoiceoverDataUrl(dataUrl);
+      setCustomVoiceoverName(file.name);
+      setVoiceWarningMsg("");
+      onNotify?.({
+        title: `Audio uploaded: ${file.name}`,
+        description: "Click 'Render 9:16 MP4 Reel' to use YOUR real voice.",
+        kind: "success",
+      });
+    } catch (err) {
+      onNotify?.({
+        title: "Invalid audio file",
+        description: err instanceof Error ? err.message : "Could not read file.",
+        kind: "error",
+      });
+    }
+  };
 
   const handleToggleMicRecording = async () => {
     if (isRecordingMic) {
@@ -168,6 +222,8 @@ export function VideoStudioCard({
       onComplete: (dataUrl) => {
         setIsRecordingMic(false);
         setCustomVoiceoverDataUrl(dataUrl);
+        setCustomVoiceoverName("Recorded Mic Voiceover");
+        setVoiceWarningMsg("");
         onNotify?.({
           title: "Your voice recording is ready!",
           description: "Click Render 9:16 MP4 Reel to mix your real voice.",
@@ -191,6 +247,15 @@ export function VideoStudioCard({
 
   const readySceneImages = useMemo(
     () => scenes.filter((s) => Boolean(s.imageUrl)),
+    [scenes]
+  );
+
+  const combinedSpokenScript = useMemo(
+    () =>
+      scenes
+        .map((s) => (s.voiceoverLine || s.caption || "").trim())
+        .filter(Boolean)
+        .join(" "),
     [scenes]
   );
 
@@ -238,7 +303,13 @@ export function VideoStudioCard({
         throw new Error(data.error || "FFmpeg MP4 rendering failed");
       }
 
+      const nextScenes =
+        Array.isArray(data.updatedScenes) && data.updatedScenes.length > 0
+          ? data.updatedScenes
+          : scenes;
       setRenderedVideoUrl(data.videoUrl);
+      setScenes(nextScenes);
+      setVoiceWarningMsg(data.voiceWarning || "");
       onVideoPlanChange?.({
         videoUrl: data.videoUrl,
         videoDurationSec: data.durationSec,
@@ -246,7 +317,7 @@ export function VideoStudioCard({
         videoAccentColor: accentColor,
         videoHookOverlay: hookOverlay,
         videoPrompt,
-        videoScenes: scenes,
+        videoScenes: nextScenes,
       });
       onRenderStatusChange?.({
         stage: "done",
@@ -254,9 +325,16 @@ export function VideoStudioCard({
         message: `FFmpeg MP4 Ready (${data.durationSec}s · ${data.sceneCount} scenes · ${data.voiceoverCount} audio clips)`,
       });
       onNotify?.({
-        title: "FFmpeg 9:16 MP4 Reel Ready!",
-        description: `${data.durationSec}s H.264 MP4 rendered with ${data.sceneCount} scenes & ${data.voiceoverCount} synced voiceovers.`,
-        kind: "success",
+        title: data.voiceWarning
+          ? "MP4 Ready (Used Fallback AI Voice)"
+          : data.aiClipUrl
+            ? `MP4 Ready + AI Motion Scene ${(data.aiClipSceneIndex ?? 1) + 1}!`
+            : "FFmpeg 9:16 MP4 Reel Ready!",
+        description:
+          data.voiceWarning ||
+          data.aiClipNote ||
+          `${data.durationSec}s H.264 MP4 rendered with ${data.sceneCount} scenes & ${data.voiceoverCount} synced voiceovers.`,
+        kind: data.voiceWarning ? "info" : "success",
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "FFmpeg MP4 failed";
@@ -292,6 +370,7 @@ export function VideoStudioCard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           postId: post._id,
+          brandVoiceId: post.brandVoiceId || undefined,
           hookLine: post.hookLine,
           postBody: post.postBody,
           engagementCta: post.engagementCta,
@@ -301,6 +380,7 @@ export function VideoStudioCard({
           preferredMotionStyle: motionStyle,
           existingScenes: regeneratePlan ? undefined : scenes,
           regeneratePlan,
+          ...(customVoiceoverDataUrl ? { customVoiceoverDataUrl } : {}),
         }),
       });
       const data = await res.json();
@@ -315,6 +395,7 @@ export function VideoStudioCard({
       if (plan.videoHookOverlay) setHookOverlay(plan.videoHookOverlay);
       if (plan.videoAccentColor) setAccentColor(plan.videoAccentColor);
       if (data.videoUrl) setRenderedVideoUrl(data.videoUrl);
+      setVoiceWarningMsg(data.voiceWarning || "");
 
       onVideoPlanChange?.({
         aspectRatio: "9:16",
@@ -337,9 +418,13 @@ export function VideoStudioCard({
         message: "5 Cloudflare 9:16 Scenes & FFmpeg MP4 Reel ready!",
       });
       onNotify?.({
-        title: "5 Distinct Scenes + FFmpeg MP4 Ready!",
-        description: "9:16 H.264 MP4 rendered with synced audio & captions.",
-        kind: "success",
+        title: data.voiceWarning
+          ? "5 Scenes + MP4 Ready (Used Fallback AI Voice)"
+          : "5 Distinct Scenes + FFmpeg MP4 Ready!",
+        description:
+          data.voiceWarning ||
+          "9:16 H.264 MP4 rendered with synced audio & captions.",
+        kind: data.voiceWarning ? "info" : "success",
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Scene generation failed";
@@ -676,6 +761,11 @@ export function VideoStudioCard({
                 <span className="absolute left-1 top-1 rounded bg-black/75 px-1.5 py-0.5 text-[9px] font-bold text-white">
                   S{idx + 1}
                 </span>
+                {sc.videoClipUrl ? (
+                  <span className="absolute right-1 top-1 rounded bg-teal-500/90 px-1.5 py-0.5 text-[9px] font-bold text-white shadow">
+                    AI Motion
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -889,63 +979,128 @@ export function VideoStudioCard({
         </div>
       </div>
 
-      {/* Optional Real Human Voiceover Mic Recorder (100% Free Original Brand Voice) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3 text-xs">
-        <div className="min-w-0">
-          <p className="font-semibold text-[var(--text-primary)]">
-            {customVoiceoverDataUrl
-              ? "Using Your Recorded Real Voiceover"
-              : "Voiceover Source: Studio-Mastered Brand Voice"}
-          </p>
-          <p className="text-[11px] text-[var(--text-muted)]">
-            {customVoiceoverDataUrl
-              ? "Your real mic recording will be studio-EQ'd & mixed with ducked background music."
-              : "Record your own real voice anytime for 100% authentic human branding."}
-          </p>
+      {/* Optional Real Human Voiceover Mic Recorder & Audio Upload (100% Free Original Brand Voice) */}
+      <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="font-semibold text-[var(--text-primary)]">
+              {customVoiceoverDataUrl
+                ? `Using Your Audio: ${customVoiceoverName || "Custom Voiceover"}`
+                : "Voiceover Source: Bold Male Studio-Mastered Flow"}
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              {customVoiceoverDataUrl
+                ? "Your uploaded/recorded voice is studio-EQ'd with natural breaths preserved & smooth ducked music."
+                : "Upload your own audio file or record live here — PostLok mixes YOUR exact voice directly into the MP4."}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {customVoiceoverDataUrl ? (
+              <>
+                <audio
+                  controls
+                  src={customVoiceoverDataUrl}
+                  className="h-8 max-w-[180px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomVoiceoverDataUrl("");
+                    setCustomVoiceoverName("");
+                  }}
+                  title="Remove custom recording & use AI Brand Voice"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </>
+            ) : null}
+
+            <label className="flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:border-teal-500/40">
+              <Upload className="h-3.5 w-3.5 text-teal-400" />
+              {customVoiceoverDataUrl ? "Replace Audio" : "Upload Audio"}
+              <input
+                type="file"
+                accept="audio/*"
+                disabled={isRendering || isGeneratingScenes}
+                onChange={(e) => void handleUploadCustomVoice(e)}
+                className="hidden"
+              />
+            </label>
+
+            <button
+              type="button"
+              disabled={isRendering || isGeneratingScenes}
+              onClick={() => void handleToggleMicRecording()}
+              className={`flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                isRecordingMic
+                  ? "animate-pulse border-rose-500 bg-rose-600 text-white"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-teal-500/40"
+              }`}
+            >
+              {isRecordingMic ? (
+                <>
+                  <Square className="h-3 w-3 fill-current" />
+                  Stop Recording
+                </>
+              ) : (
+                <>
+                  <Mic className="h-3.5 w-3.5 text-rose-400" />
+                  {customVoiceoverDataUrl ? "Re-record Mic" : "Record My Voice"}
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {customVoiceoverDataUrl ? (
-            <>
-              <audio
-                controls
-                src={customVoiceoverDataUrl}
-                className="h-8 max-w-[180px]"
-              />
+        {(voiceWarningMsg ||
+          (!customVoiceoverDataUrl &&
+            voiceStatus?.hasSavedVoiceSample &&
+            !voiceStatus.localTtsConfigured)) ? (
+          <div className="flex items-start gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-[11px] text-amber-200">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span>
+              {voiceWarningMsg ||
+                "You have a Brand Voice sample saved, but automatic voice cloning requires LOCAL_TTS_URL (running backend/voice-clone-server). Click Upload Audio or Record My Voice right above to put your exact real voice directly into this video."}
+            </span>
+          </div>
+        ) : null}
+
+        {combinedSpokenScript ? (
+          <div className="space-y-1.5 rounded-lg border border-teal-500/20 bg-[var(--bg-surface)]/85 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-teal-400">
+                Read This Script in One Smooth Flow
+              </span>
               <button
                 type="button"
-                onClick={() => setCustomVoiceoverDataUrl("")}
-                title="Remove custom recording & use AI Brand Voice"
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(combinedSpokenScript);
+                  setCopiedVoiceScript(true);
+                  setTimeout(() => setCopiedVoiceScript(false), 1800);
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] hover:border-teal-500/40"
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                {copiedVoiceScript ? (
+                  <>
+                    <Check className="h-3 w-3 text-emerald-400" /> Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" /> Copy
+                  </>
+                )}
               </button>
-            </>
-          ) : null}
-
-          <button
-            type="button"
-            disabled={isRendering || isGeneratingScenes}
-            onClick={() => void handleToggleMicRecording()}
-            className={`flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
-              isRecordingMic
-                ? "animate-pulse border-rose-500 bg-rose-600 text-white"
-                : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-teal-500/40"
-            }`}
-          >
-            {isRecordingMic ? (
-              <>
-                <Square className="h-3 w-3 fill-current" />
-                Stop Recording
-              </>
-            ) : (
-              <>
-                <Mic className="h-3.5 w-3.5 text-rose-400" />
-                {customVoiceoverDataUrl ? "Re-record Mic" : "Record My Voice"}
-              </>
-            )}
-          </button>
-        </div>
+            </div>
+            <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+              &ldquo;{combinedSpokenScript}&rdquo;
+            </p>
+            <p className="text-[10px] text-[var(--text-muted)]">
+              Read continuously with confidence — your natural mid-sentence breaths are preserved automatically.
+            </p>
+          </div>
+        ) : null}
       </div>
 
       <button

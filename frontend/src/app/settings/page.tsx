@@ -351,8 +351,8 @@ export default function SettingsPage() {
                 <p className="mt-1">{health.facebook.liveVerification.message}</p>
               </div>
             ) : null}
-            <div className="rounded-xl bg-[var(--bg-subtle)]/70 p-3 font-mono text-[11px] text-[var(--text-muted)]">
-              FACEBOOK_PAGE_ID=... &amp; FACEBOOK_PAGE_ACCESS_TOKEN=...
+            <div className="rounded-xl bg-[var(--bg-subtle)]/70 p-3 text-[11px] text-[var(--text-muted)]">
+              Managed per brand under <strong className="text-[var(--text-primary)]">Accounts → Edit → Facebook Page</strong>.
             </div>
           </div>
 
@@ -396,8 +396,8 @@ export default function SettingsPage() {
                 <p className="mt-1">{health.instagram.liveVerification.message}</p>
               </div>
             ) : null}
-            <div className="rounded-xl bg-[var(--bg-subtle)]/70 p-3 font-mono text-[11px] text-[var(--text-muted)]">
-              INSTAGRAM_ACCOUNT_ID=... (or linked FB Page) + IMAGE_STORAGE_PROVIDER=cloudinary or PUBLIC_BACKEND_URL=https://...
+            <div className="rounded-xl bg-[var(--bg-subtle)]/70 p-3 text-[11px] text-[var(--text-muted)]">
+              Managed per brand under <strong className="text-[var(--text-primary)]">Accounts → Edit → Instagram</strong> (or auto-linked via this collection&apos;s Facebook Page).
             </div>
           </div>
 
@@ -439,8 +439,8 @@ export default function SettingsPage() {
                 <p className="mt-1">{health.youtube.liveVerification.message}</p>
               </div>
             ) : null}
-            <div className="rounded-xl bg-[var(--bg-subtle)]/70 p-3 font-mono text-[11px] text-[var(--text-muted)]">
-              YOUTUBE_CLIENT_ID=..., YOUTUBE_CLIENT_SECRET=..., YOUTUBE_REFRESH_TOKEN=...
+            <div className="rounded-xl bg-[var(--bg-subtle)]/70 p-3 text-[11px] text-[var(--text-muted)]">
+              Managed per brand under <strong className="text-[var(--text-primary)]">Accounts → Edit → YouTube Shorts</strong>.
             </div>
           </div>
 

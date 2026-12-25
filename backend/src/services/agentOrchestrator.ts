@@ -45,6 +45,10 @@ import {
   type ScrapedPostItem,
 } from "./scraperService";
 import {
+  fetchLocalTrends,
+  pickTopViralTrendsWithAi,
+} from "./trendsService";
+import {
   generateHumanPost,
   polishPostForMaxInteraction,
   type BrandVoiceContext,
@@ -433,7 +437,8 @@ export async function rewriteAndQueueAnalyzedPost(params: {
     effective.id
   );
 
-  // Stage 3: Unique Rewrite (gemini-4-hydrogen with fallback)
+  // Stage 3: Unique Rewrite (timeout-guarded + circuit-broken Gemini chain)
+  let stage3Pct = 58;
   let generated = await generateHumanPost({
     collectionId: effective.id,
     mode: "repurpose",
@@ -450,6 +455,17 @@ export async function rewriteAndQueueAnalyzedPost(params: {
     recommendedAngle: params.freshRotationNote
       ? `${params.analysis.recommendedAngle} — ${params.freshRotationNote}`
       : params.analysis.recommendedAngle,
+    onStatus: (statusMsg) => {
+      stage3Pct = Math.min(68, stage3Pct + 2);
+      void reportLiveProgress(
+        "rewriting",
+        stage3Pct,
+        `Stage 3/5: ${statusMsg}`,
+        effective.configKey,
+        effective.id
+      );
+      params.addLog("info", statusMsg);
+    },
   });
 
   if (
@@ -577,6 +593,12 @@ export async function rewriteAndQueueAnalyzedPost(params: {
       videoUrl = mp4.videoUrl;
       videoLocalPath = mp4.localPath;
       videoDurationSec = mp4.durationSec;
+      if (mp4.updatedScenes && mp4.updatedScenes.length > 0) {
+        resolvedVideoScenes = mp4.updatedScenes;
+      }
+      if (mp4.aiClipNote) {
+        params.addLog("info", mp4.aiClipNote);
+      }
       params.addLog(
         "info",
         `Rendered ${mp4.durationSec}s FFmpeg 9:16 MP4 Reel (${mp4.sceneCount} scenes, ${mp4.voiceoverCount} synced voiceovers) -> ${videoUrl}`
@@ -754,12 +776,362 @@ export async function rewriteExistingAnalyzedPost(
   return { generatedPostId };
 }
 
+export interface AutomationTrendConfig {
+  area: string;
+  lang: "en" | "hi";
+  window: "1h" | "1d" | "7d";
+  topic?: string;
+  subreddit?: string;
+  minScore?: number;
+  fallbackToWatchlist?: boolean;
+}
+
+function slugifyArea(area: string): string {
+  return (
+    area
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "india"
+  );
+}
+
+async function runLocalTrendsPipelineStage(params: {
+  collectionId: string;
+  configKey: string;
+  trendConfig: AutomationTrendConfig;
+  targetCount: number;
+  forceAutoPublish: boolean;
+  publishPlatforms: PublishTargetPlatform[];
+  autoGenerateReels: boolean;
+  highInteractionMode: boolean;
+  targetLanguage?: ContentLanguage;
+  targetTone?: string;
+  addLog: (level: "info" | "warn" | "error", message: string) => void;
+}): Promise<{
+  sourcesScanned: number;
+  newPostsFound: number;
+  postsSkippedNoise: number;
+  postsGenerated: number;
+  postsAutoPublished: number;
+  hadError: boolean;
+}> {
+  const area = (params.trendConfig.area || "India").trim() || "India";
+  const lang: "en" | "hi" = params.trendConfig.lang === "en" ? "en" : "hi";
+  const windowVal: "1h" | "1d" | "7d" =
+    params.trendConfig.window === "1h" || params.trendConfig.window === "7d"
+      ? params.trendConfig.window
+      : "1d";
+  const topic = (params.trendConfig.topic || "").trim();
+  const subreddit = (params.trendConfig.subreddit || "").trim();
+  const minScore = Math.max(
+    0,
+    Math.min(100, Math.round(Number(params.trendConfig.minScore ?? 60)))
+  );
+  const targetCount = Math.max(1, params.targetCount);
+  const handle = `local-trends-radar-${slugifyArea(area)}`;
+
+  let source = await TrackedSource.findOne({
+    collectionId: params.collectionId,
+    platform: "rss",
+    handle,
+  });
+
+  if (!source) {
+    source = await TrackedSource.create({
+      collectionId: params.collectionId,
+      name: `Local Trends Radar · ${area}`,
+      platform: "rss",
+      profileUrl: `https://news.google.com/search?q=${encodeURIComponent(
+        [area, topic].filter(Boolean).join(" ")
+      )}`,
+      handle,
+      category: "Local Trends Radar",
+      isActive: false,
+      autoRewrite: true,
+      autoPublish: params.forceAutoPublish,
+      publishPlatforms: params.publishPlatforms,
+      minWorthinessScore: minScore,
+    });
+  }
+
+  let newPostsFound = 0;
+  let postsSkippedNoise = 0;
+  let postsGenerated = 0;
+  let postsAutoPublished = 0;
+
+  try {
+    params.addLog(
+      "info",
+      `Local Trends Stage 1: Scanning "${area}" (${lang.toUpperCase()} · ${windowVal}${
+        topic ? ` · topic: ${topic}` : ""
+      }${subreddit ? ` · r/${subreddit}` : ""}).`
+    );
+    await reportLiveProgress(
+      "fetching",
+      15,
+      `Stage 1/5: Scanning Local Trends for "${area}" (${windowVal})...`,
+      params.configKey,
+      params.collectionId
+    );
+
+    const trendFeed = await fetchLocalTrends({
+      area,
+      lang,
+      window: windowVal,
+      topic: topic || undefined,
+      subreddit: subreddit || undefined,
+      forceRefresh: true,
+    });
+
+    if (trendFeed.warnings && trendFeed.warnings.length > 0) {
+      params.addLog(
+        "warn",
+        `Local Trends partial warnings: ${trendFeed.warnings.slice(0, 2).join(" | ")}`
+      );
+    }
+
+    if (!trendFeed.items || trendFeed.items.length === 0) {
+      params.addLog(
+        "warn",
+        `No local trending stories found for "${area}" in window "${windowVal}".`
+      );
+      await TrackedSource.findByIdAndUpdate(source._id, {
+        lastCheckedAt: new Date(),
+        lastStatus: `No trends found (${area}, ${windowVal})`,
+      });
+      return {
+        sourcesScanned: 1,
+        newPostsFound: 0,
+        postsSkippedNoise: 0,
+        postsGenerated: 0,
+        postsAutoPublished: 0,
+        hadError: false,
+      };
+    }
+
+    const candidateExternalIds = trendFeed.items.map((item) => `trend-${item.id}`);
+    const existingDocs = await AnalyzedSourcePost.find({
+      collectionId: params.collectionId,
+      sourceId: source._id,
+      externalPostId: { $in: candidateExternalIds },
+    })
+      .select("externalPostId")
+      .lean();
+    const seenIds = new Set(existingDocs.map((d) => d.externalPostId));
+
+    const unseenItems = trendFeed.items.filter(
+      (item) => !seenIds.has(`trend-${item.id}`)
+    );
+
+    const originLabels =
+      Array.from(
+        new Set(trendFeed.items.map((item) => item.originType))
+      ).join(", ") || "RSS";
+    params.addLog(
+      "info",
+      `Fetched ${trendFeed.items.length} trend(s) from ${originLabels} — ${unseenItems.length} fresh (${seenIds.size} already posted/analyzed).`
+    );
+
+    if (unseenItems.length === 0) {
+      await TrackedSource.findByIdAndUpdate(source._id, {
+        lastCheckedAt: new Date(),
+        lastStatus: `All ${trendFeed.items.length} trends already processed`,
+      });
+      return {
+        sourcesScanned: 1,
+        newPostsFound: 0,
+        postsSkippedNoise: 0,
+        postsGenerated: 0,
+        postsAutoPublished: 0,
+        hadError: false,
+      };
+    }
+
+    await reportLiveProgress(
+      "analyzing",
+      38,
+      `Stage 2/5: Gemini ranking top viral trends for "${area}" (${Math.min(
+        15,
+        unseenItems.length
+      )} fresh)...`,
+      params.configKey,
+      params.collectionId
+    );
+
+    const rankingPool = unseenItems.slice(0, 15);
+    const aiPickResult = await pickTopViralTrendsWithAi({
+      area,
+      lang,
+      items: rankingPool.map((item) => ({
+        id: item.id,
+        headline: item.headline,
+        source: item.source,
+        url: item.url,
+      })),
+    });
+
+    const picks = aiPickResult.picks || [];
+    const qualifiedPicks = picks.filter((p) => p.viralScore >= minScore);
+    const skippedCount = Math.max(0, picks.length - qualifiedPicks.length);
+    postsSkippedNoise += skippedCount;
+
+    if (qualifiedPicks.length === 0) {
+      const topScore = picks[0]?.viralScore ?? 0;
+      params.addLog(
+        "info",
+        `No fresh trend met minimum viral score ${minScore}/100 (highest candidate: ${topScore}/100).`
+      );
+      await TrackedSource.findByIdAndUpdate(source._id, {
+        lastCheckedAt: new Date(),
+        lastStatus: `Top trend scored ${topScore}/100 (< min ${minScore})`,
+      });
+      return {
+        sourcesScanned: 1,
+        newPostsFound: picks.length,
+        postsSkippedNoise,
+        postsGenerated: 0,
+        postsAutoPublished: 0,
+        hadError: false,
+      };
+    }
+
+    const itemById = new Map(rankingPool.map((item) => [item.id, item]));
+    const selectedPicks = qualifiedPicks.slice(0, targetCount);
+
+    params.addLog(
+      "info",
+      `Selected ${selectedPicks.length} viral trend(s) via ${aiPickResult.modelUsed} (min score ${minScore}).`
+    );
+
+    for (const pick of selectedPicks) {
+      if (await isStopRequested(params.configKey)) {
+        params.addLog("warn", "Automation stopped by user during Local Trends run.");
+        break;
+      }
+
+      const matchedItem = pick.trendId ? itemById.get(pick.trendId) : undefined;
+      const trendId =
+        pick.trendId ||
+        crypto
+          .createHash("sha256")
+          .update(`${pick.url || ""}:${pick.headline}`)
+          .digest("hex")
+          .slice(0, 12);
+      const externalPostId = `trend-${trendId}`;
+
+      const originalText = [
+        `Trending in ${area}: ${pick.headline}`,
+        pick.source ? `Source: ${pick.source}` : "",
+        pick.hook ? `Hook Angle: ${pick.hook}` : "",
+        pick.shortCaption ? `Context: ${pick.shortCaption}` : "",
+        pick.whyNow ? `Why Trending Now: ${pick.whyNow}` : "",
+        pick.videoAngle ? `Visual Angle: ${pick.videoAngle}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      const analysis: AgentAnalysisDTO = {
+        isNoiseOrAd: false,
+        worthinessScore: pick.viralScore,
+        coreTopic: pick.headline.slice(0, 100),
+        hookPatternUsed: pick.hook ? "Local Breaking Hook" : "Curiosity Gap",
+        emotionalTrigger: "Local Relevance & Urgency",
+        whyItPerformed: pick.whyNow || `Trending locally in ${area}`,
+        extractedKeywords: [area, topic, pick.source || ""]
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 6),
+        recommendedAngle:
+          pick.videoAngle ||
+          "Explain the impact quickly with a strong local hook and comment question.",
+      };
+
+      const analyzedDoc = await AnalyzedSourcePost.create({
+        collectionId: params.collectionId,
+        sourceId: source._id,
+        platform: "rss",
+        externalPostId,
+        originalUrl: pick.url || matchedItem?.url || "",
+        originalText,
+        publishedAt: matchedItem?.publishedAt
+          ? new Date(matchedItem.publishedAt)
+          : new Date(),
+        metrics: { likes: 0, comments: 0, shares: 0, views: 0 },
+        agentAnalysis: analysis,
+        pipelineStatus: "analyzed",
+      });
+      newPostsFound += 1;
+
+      params.addLog(
+        "info",
+        `Trend #${pick.rank} (${pick.viralScore}/100): "${pick.headline.slice(
+          0,
+          90
+        )}"`
+      );
+
+      const res = await rewriteAndQueueAnalyzedPost({
+        collectionId: params.collectionId,
+        configKey: params.configKey,
+        analyzedDocId: String(analyzedDoc._id),
+        originalText,
+        analysis,
+        targetPlatform: mapWatchlistToTargetPlatform("rss", params.forceAutoPublish),
+        targetLanguage: params.targetLanguage,
+        targetTone: params.targetTone,
+        autoPublish: params.forceAutoPublish,
+        publishPlatforms: params.publishPlatforms,
+        autoGenerateReels: params.autoGenerateReels,
+        highInteractionPolish: params.highInteractionMode,
+        addLog: params.addLog,
+      });
+
+      postsGenerated += 1;
+      if (res.autoPublished) postsAutoPublished += 1;
+    }
+
+    await TrackedSource.findByIdAndUpdate(source._id, {
+      lastCheckedAt: new Date(),
+      lastStatus: `Local Trends (${area}): ${postsGenerated} generated, ${postsAutoPublished} posted`,
+      $inc: { postsAnalyzedCount: newPostsFound },
+    });
+
+    return {
+      sourcesScanned: 1,
+      newPostsFound,
+      postsSkippedNoise,
+      postsGenerated,
+      postsAutoPublished,
+      hadError: false,
+    };
+  } catch (err) {
+    const msg = formatPipelineError(err);
+    params.addLog("error", `Local Trends Radar error (${area}): ${msg}`);
+    await TrackedSource.findByIdAndUpdate(source._id, {
+      lastCheckedAt: new Date(),
+      lastStatus: `Error: ${msg.slice(0, 120)}`,
+    });
+    return {
+      sourcesScanned: 1,
+      newPostsFound,
+      postsSkippedNoise,
+      postsGenerated,
+      postsAutoPublished,
+      hadError: true,
+    };
+  }
+}
+
 export async function runAgentPipeline(options: {
   collectionId?: string;
   configKey?: string;
   triggerType: "manual" | "cron";
   sourceId?: string;
   onlyDueSources?: boolean;
+  contentSourceMode?: "watchlist" | "local_trends" | "hybrid";
+  trendConfig?: AutomationTrendConfig;
   highInteractionMode?: boolean;
   maxPostsPerRun?: number;
   forceAutoPublish?: boolean;
@@ -959,30 +1331,91 @@ export async function runAgentPipeline(options: {
         lastStatus: "Pasted post analyzed",
       });
     } else {
-      // Mode B: Watchlist scanning
-      const query: Record<string, unknown> = options.sourceId
-        ? { _id: options.sourceId, collectionId: effective.id }
-        : { isActive: true, collectionId: effective.id };
+      // Mode B: Watchlist / Local Trends / Smart Hybrid
+      const effectiveMode = options.sourceId
+        ? "watchlist"
+        : options.contentSourceMode || "watchlist";
+      const runCap = Math.max(
+        1,
+        options.maxPostsPerRun ?? (options.highInteractionMode ? 2 : 5)
+      );
+      const resolvedTrendConfig: AutomationTrendConfig = options.trendConfig || {
+        area: "India",
+        lang: "hi",
+        window: "1d",
+        minScore: 60,
+        fallbackToWatchlist: true,
+      };
+      const normalizedPlatforms = normalizePublishPlatforms(
+        options.publishPlatforms,
+        ["facebook"]
+      );
 
-      const candidates = await TrackedSource.find(query).sort({
-        lastCheckedAt: 1,
-        createdAt: -1,
-      });
-      const now = Date.now();
+      let shouldRunWatchlist =
+        effectiveMode === "watchlist" || effectiveMode === "hybrid";
 
-      const dueSources: ITrackedSource[] = options.onlyDueSources
-        ? candidates.filter((s) => {
-            if (!s.lastCheckedAt) return true;
-            const elapsedMs = now - new Date(s.lastCheckedAt).getTime();
-            return elapsedMs >= (s.checkIntervalHours || 6) * 60 * 60 * 1000;
-          })
-        : candidates;
+      if (effectiveMode === "local_trends") {
+        addLog(
+          "info",
+          `Content Source Mode: Local Trends Radar (${resolvedTrendConfig.area}).`
+        );
+        const trendRes = await runLocalTrendsPipelineStage({
+          collectionId: effective.id,
+          configKey: effective.configKey,
+          trendConfig: resolvedTrendConfig,
+          targetCount: runCap,
+          forceAutoPublish: Boolean(options.forceAutoPublish),
+          publishPlatforms: normalizedPlatforms,
+          autoGenerateReels: options.autoGenerateReels ?? true,
+          highInteractionMode: options.highInteractionMode ?? true,
+          targetLanguage: options.targetLanguage,
+          targetTone: options.targetTone,
+          addLog,
+        });
+        sourcesScanned += trendRes.sourcesScanned;
+        newPostsFound += trendRes.newPostsFound;
+        postsSkippedNoise += trendRes.postsSkippedNoise;
+        postsGenerated += trendRes.postsGenerated;
+        postsAutoPublished += trendRes.postsAutoPublished;
+        if (trendRes.hadError) hadError = true;
 
-      if (dueSources.length === 0) {
-        addLog("info", "No active or due watchlist sources found to scan.");
+        if (
+          trendRes.postsGenerated === 0 &&
+          resolvedTrendConfig.fallbackToWatchlist !== false &&
+          !(await isStopRequested(effective.configKey))
+        ) {
+          addLog(
+            "info",
+            "No fresh qualifying local trends generated; falling back to active Watchlist sources."
+          );
+          shouldRunWatchlist = true;
+        }
       }
 
-      for (const source of dueSources) {
+      if (shouldRunWatchlist) {
+        const query: Record<string, unknown> = options.sourceId
+          ? { _id: options.sourceId, collectionId: effective.id }
+          : { isActive: true, collectionId: effective.id };
+
+        const candidates = await TrackedSource.find(query).sort({
+          lastCheckedAt: 1,
+          createdAt: -1,
+        });
+        const now = Date.now();
+
+        const dueSources: ITrackedSource[] = options.onlyDueSources
+          ? candidates.filter((s) => {
+              if (!s.lastCheckedAt) return true;
+              const elapsedMs = now - new Date(s.lastCheckedAt).getTime();
+              return elapsedMs >= (s.checkIntervalHours || 6) * 60 * 60 * 1000;
+            })
+          : candidates;
+
+        if (dueSources.length === 0) {
+          addLog("info", "No active or due watchlist sources found to scan.");
+        }
+
+        for (const source of dueSources) {
         if (await isStopRequested(effective.configKey)) {
           addLog("warn", "Automation stopped by user.");
           break;
@@ -1295,6 +1728,38 @@ export async function runAgentPipeline(options: {
             lastStatus: `Error: ${msg.slice(0, 120)}`,
           });
         }
+      }
+      }
+
+      if (
+        effectiveMode === "hybrid" &&
+        postsGenerated < runCap &&
+        !(await isStopRequested(effective.configKey))
+      ) {
+        const remaining = runCap - postsGenerated;
+        addLog(
+          "info",
+          `Smart Hybrid: Watchlist produced ${postsGenerated}/${runCap} post(s). Topping up with ${remaining} fresh Local Trend(s).`
+        );
+        const trendRes = await runLocalTrendsPipelineStage({
+          collectionId: effective.id,
+          configKey: effective.configKey,
+          trendConfig: resolvedTrendConfig,
+          targetCount: remaining,
+          forceAutoPublish: Boolean(options.forceAutoPublish),
+          publishPlatforms: normalizedPlatforms,
+          autoGenerateReels: options.autoGenerateReels ?? true,
+          highInteractionMode: options.highInteractionMode ?? true,
+          targetLanguage: options.targetLanguage,
+          targetTone: options.targetTone,
+          addLog,
+        });
+        sourcesScanned += trendRes.sourcesScanned;
+        newPostsFound += trendRes.newPostsFound;
+        postsSkippedNoise += trendRes.postsSkippedNoise;
+        postsGenerated += trendRes.postsGenerated;
+        postsAutoPublished += trendRes.postsAutoPublished;
+        if (trendRes.hadError) hadError = true;
       }
     }
 

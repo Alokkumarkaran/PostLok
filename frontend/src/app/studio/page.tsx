@@ -277,9 +277,9 @@ function StudioWorkspaceInner() {
     const abortCtrl = new AbortController();
     const requestTimeout = setTimeout(() => {
       abortCtrl.abort(
-        new Error("Studio generation timed out after 4 minutes. Please try again.")
+        new Error("Studio generation timed out after 7 minutes. Please try again.")
       );
-    }, 240_000);
+    }, 420_000);
 
     setReelStatus({
       stage: "scenes",

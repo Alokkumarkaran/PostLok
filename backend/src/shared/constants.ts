@@ -198,21 +198,21 @@ export const MAX_VIDEO_SCENE_COUNT = 9;
 export const FACEBOOK_FOLD_CHAR_LIMIT = 125;
 
 export const NARRATOR_VOICE_OPTIONS = [
-  { id: "auto", label: "Auto (Smart Content & Brand Match)" },
-  { id: "hi-IN-SwaraNeural", label: "Hindi · Swara (Lively Conversational)" },
-  { id: "hi-IN-MadhurNeural", label: "Hindi · Madhur (Bold Storyteller)" },
-  { id: "en-IN-PrabhatNeural", label: "Indian English · Prabhat (Crisp Male)" },
+  { id: "auto", label: "Auto (Bold Male Human Flow)" },
+  { id: "hi-IN-MadhurNeural", label: "Hindi · Madhur (Bold Male · Deep Flow)" },
+  { id: "en-IN-PrabhatNeural", label: "Indian English / Hinglish · Prabhat (Bold Male)" },
+  { id: "en-US-AndrewMultilingualNeural", label: "Multilingual · Andrew (Natural Male Creator)" },
+  { id: "en-US-BrianMultilingualNeural", label: "Multilingual · Brian (Deep Authority Male)" },
+  { id: "hi-IN-SwaraNeural", label: "Hindi · Swara (Lively Female)" },
   { id: "en-IN-NeerjaNeural", label: "Indian English · Neerja (Warm Female)" },
-  { id: "en-US-AndrewMultilingualNeural", label: "Multilingual · Andrew (Natural Creator)" },
-  { id: "en-US-EmmaMultilingualNeural", label: "Multilingual · Emma (Expressive Host)" },
-  { id: "en-US-AvaMultilingualNeural", label: "Multilingual · Ava (Warm Story)" },
-  { id: "en-US-BrianMultilingualNeural", label: "Multilingual · Brian (Calm Authority)" },
+  { id: "en-US-EmmaMultilingualNeural", label: "Multilingual · Emma (Expressive Female)" },
+  { id: "en-US-AvaMultilingualNeural", label: "Multilingual · Ava (Warm Female)" },
 ] as const;
 
 export const NARRATOR_PITCH_PRESETS = [
-  { id: "warm", label: "Warm Conversational Flow (+7% pace)" },
-  { id: "natural", label: "Natural Crisp Flow (+10% pace)" },
-  { id: "energetic", label: "High-Energy Viral Flow (+13% pace)" },
+  { id: "warm", label: "Bold Male Deep Flow (-3Hz · Smooth)" },
+  { id: "natural", label: "Natural Crisp Male Flow (-2Hz · Balanced)" },
+  { id: "energetic", label: "High-Energy Bold Flow (-1Hz · Punchy)" },
 ] as const;
 export type NarratorPitchPreset = (typeof NARRATOR_PITCH_PRESETS)[number]["id"];
 

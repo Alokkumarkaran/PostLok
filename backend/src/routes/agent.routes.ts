@@ -86,6 +86,14 @@ agentRouter.get(
         config: {
           isEnabled: false,
           scheduleMode: "interval",
+          contentSourceMode: "watchlist",
+          trendArea: "India",
+          trendLang: "hi",
+          trendWindow: "1d",
+          trendTopic: "",
+          trendSubreddit: "",
+          trendMinScore: 60,
+          trendFallbackToWatchlist: true,
           intervalMinutes: 0,
           dailyTimes: [],
           timezone: "Asia/Kolkata",
@@ -128,6 +136,14 @@ agentRouter.patch(
       action?: "pause" | "resume" | "stop";
       isEnabled?: boolean;
       scheduleMode?: "interval" | "daily_times";
+      contentSourceMode?: "watchlist" | "local_trends" | "hybrid";
+      trendArea?: string;
+      trendLang?: "en" | "hi";
+      trendWindow?: "1h" | "1d" | "7d";
+      trendTopic?: string;
+      trendSubreddit?: string;
+      trendMinScore?: number;
+      trendFallbackToWatchlist?: boolean;
       intervalMinutes?: number;
       dailyTimes?: string[];
       timezone?: string;
@@ -321,6 +337,14 @@ agentRouter.post("/run", async (req: ScopedRequest, res) => {
   try {
     const body = (req.body || {}) as {
       sourceId?: string;
+      contentSourceMode?: "watchlist" | "local_trends" | "hybrid";
+      trendArea?: string;
+      trendLang?: "en" | "hi";
+      trendWindow?: "1h" | "1d" | "7d";
+      trendTopic?: string;
+      trendSubreddit?: string;
+      trendMinScore?: number;
+      trendFallbackToWatchlist?: boolean;
       highInteractionMode?: boolean;
       maxPostsPerRun?: number;
       forceAutoPublish?: boolean;
@@ -384,11 +408,39 @@ agentRouter.post("/run", async (req: ScopedRequest, res) => {
       ["facebook"]
     );
 
+    const effectiveSourceMode =
+      body.sourceId
+        ? "watchlist"
+        : body.contentSourceMode || savedCfg?.contentSourceMode || "watchlist";
+
     const log = await runAgentPipeline({
       collectionId,
       configKey,
       triggerType: "manual",
       sourceId: body.sourceId,
+      contentSourceMode: effectiveSourceMode,
+      trendConfig: {
+        area: body.trendArea?.trim() || savedCfg?.trendArea || "India",
+        lang:
+          body.trendLang === "en" || body.trendLang === "hi"
+            ? body.trendLang
+            : savedCfg?.trendLang === "en"
+              ? "en"
+              : "hi",
+        window:
+          body.trendWindow === "1h" ||
+          body.trendWindow === "1d" ||
+          body.trendWindow === "7d"
+            ? body.trendWindow
+            : savedCfg?.trendWindow || "1d",
+        topic: body.trendTopic ?? savedCfg?.trendTopic ?? "",
+        subreddit: body.trendSubreddit ?? savedCfg?.trendSubreddit ?? "",
+        minScore: Number(body.trendMinScore ?? savedCfg?.trendMinScore ?? 60),
+        fallbackToWatchlist:
+          typeof body.trendFallbackToWatchlist === "boolean"
+            ? body.trendFallbackToWatchlist
+            : (savedCfg?.trendFallbackToWatchlist ?? true),
+      },
       highInteractionMode:
         body.highInteractionMode ?? savedCfg?.highInteractionMode ?? true,
       maxPostsPerRun: body.maxPostsPerRun ?? savedCfg?.maxPostsPerRun,

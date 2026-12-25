@@ -20,6 +20,7 @@ import {
   Sparkles,
   Square,
   Timer,
+  TrendingUp,
   X,
   Zap,
 } from "lucide-react";
@@ -87,6 +88,56 @@ const TIMEZONE_OPTIONS = [
   { value: "America/New_York", label: "New York · US ET", short: "ET" },
 ] as const;
 
+const TREND_AREA_PRESETS = [
+  "Bihar",
+  "Patna",
+  "India",
+  "Mumbai",
+  "Delhi",
+  "UP",
+  "Bengaluru",
+] as const;
+
+const TREND_TOPIC_OPTIONS = [
+  { value: "", label: "All Trending Topics" },
+  { value: "Politics", label: "Politics & Policy" },
+  { value: "Business", label: "Business & Economy" },
+  { value: "Technology", label: "Technology & AI" },
+  { value: "Jobs", label: "Jobs & Exams" },
+  { value: "Education", label: "Education" },
+  { value: "Infrastructure", label: "Infrastructure & Dev" },
+  { value: "Sports", label: "Sports & Cricket" },
+  { value: "Entertainment", label: "Entertainment" },
+  { value: "Health", label: "Health & Public" },
+] as const;
+
+const TREND_WINDOW_OPTIONS = [
+  { value: "1h", label: "Last 1 Hour" },
+  { value: "1d", label: "Last 24 Hours" },
+  { value: "7d", label: "Last 7 Days" },
+] as const;
+
+const SOURCE_MODE_OPTIONS = [
+  {
+    id: "watchlist",
+    label: "Watchlist Sources",
+    desc: "Scan your tracked accounts & RSS feeds.",
+    icon: Layers,
+  },
+  {
+    id: "local_trends",
+    label: "Local Trends",
+    desc: "Auto-scan regional news & Reddit when scheduled.",
+    icon: TrendingUp,
+  },
+  {
+    id: "hybrid",
+    label: "Smart Hybrid",
+    desc: "Watchlist first, top up with fresh Local Trends.",
+    icon: Sparkles,
+  },
+] as const;
+
 function formatDailyTime12h(hhmm: string): string {
   const [hStr, mStr] = hhmm.split(":");
   const h = Number(hStr);
@@ -103,6 +154,14 @@ function getTimezoneShortLabel(tz: string): string {
 interface AutomationConfigState {
   isEnabled: boolean;
   scheduleMode: "interval" | "daily_times";
+  contentSourceMode: "watchlist" | "local_trends" | "hybrid";
+  trendArea: string;
+  trendLang: "en" | "hi";
+  trendWindow: "1h" | "1d" | "7d";
+  trendTopic: string;
+  trendSubreddit: string;
+  trendMinScore: number;
+  trendFallbackToWatchlist: boolean;
   intervalMinutes: number;
   dailyTimes: string[];
   timezone: string;
@@ -125,6 +184,14 @@ interface AutomationConfigState {
 const DEFAULT_CONFIG: AutomationConfigState = {
   isEnabled: false,
   scheduleMode: "interval",
+  contentSourceMode: "watchlist",
+  trendArea: "India",
+  trendLang: "hi",
+  trendWindow: "1d",
+  trendTopic: "",
+  trendSubreddit: "",
+  trendMinScore: 60,
+  trendFallbackToWatchlist: true,
   intervalMinutes: 0,
   dailyTimes: [],
   timezone: "Asia/Kolkata",
@@ -179,6 +246,8 @@ export default function AgentPage() {
   );
   const [customMinutesInput, setCustomMinutesInput] = useState("");
   const [customTimeInput, setCustomTimeInput] = useState("08:00");
+  const [trendAreaInput, setTrendAreaInput] = useState("India");
+  const [trendSubredditInput, setTrendSubredditInput] = useState("");
   const [saveBadge, setSaveBadge] = useState<"idle" | "saving" | "saved">("idle");
   const [nowMs, setNowMs] = useState(() => Date.now());
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -208,7 +277,10 @@ export default function AgentPage() {
           setLatestVaultPost(vData.posts[0] as GeneratedPostDTO);
         }
         if (cData?.config) {
-          setConfig({ ...DEFAULT_CONFIG, ...cData.config });
+          const merged = { ...DEFAULT_CONFIG, ...cData.config };
+          setConfig(merged);
+          setTrendAreaInput(merged.trendArea || "India");
+          setTrendSubredditInput(merged.trendSubreddit || "");
           if (
             cData.config.intervalMinutes > 0 &&
             !INTERVAL_PRESETS.some((p) => p.minutes === cData.config.intervalMinutes)
@@ -293,6 +365,14 @@ export default function AgentPage() {
           AutomationConfigState,
           | "isEnabled"
           | "scheduleMode"
+          | "contentSourceMode"
+          | "trendArea"
+          | "trendLang"
+          | "trendWindow"
+          | "trendTopic"
+          | "trendSubreddit"
+          | "trendMinScore"
+          | "trendFallbackToWatchlist"
           | "intervalMinutes"
           | "dailyTimes"
           | "timezone"
@@ -360,6 +440,23 @@ export default function AgentPage() {
                 : undefined,
             kind: "success",
           });
+        } else if (patch.contentSourceMode) {
+          const modeLabel =
+            patch.contentSourceMode === "local_trends"
+              ? `Local Trends (${config.trendArea || "India"})`
+              : patch.contentSourceMode === "hybrid"
+                ? "Smart Hybrid (Watchlist + Local Trends)"
+                : "Watchlist Sources";
+          toast({
+            title: `Source mode: ${modeLabel}`,
+            description:
+              patch.contentSourceMode === "local_trends"
+                ? "Scheduled runs will scan live local trends automatically."
+                : patch.contentSourceMode === "hybrid"
+                  ? "Watchlist runs first, then fresh Local Trends top up any remaining slots."
+                  : "Scheduled runs will scan your active Watchlist accounts.",
+            kind: "success",
+          });
         } else if (typeof patch.intervalMinutes === "number") {
           toast({
             title:
@@ -382,7 +479,7 @@ export default function AgentPage() {
         });
       }
     },
-    [config.timezone, toast]
+    [config.timezone, config.trendArea, toast]
   );
 
   const hasSavedSchedule =
@@ -454,6 +551,14 @@ export default function AgentPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...(sourceId ? { sourceId } : {}),
+            contentSourceMode: sourceId ? "watchlist" : config.contentSourceMode,
+            trendArea: config.trendArea,
+            trendLang: config.trendLang,
+            trendWindow: config.trendWindow,
+            trendTopic: config.trendTopic,
+            trendSubreddit: config.trendSubreddit,
+            trendMinScore: config.trendMinScore,
+            trendFallbackToWatchlist: config.trendFallbackToWatchlist,
             highInteractionMode: config.highInteractionMode,
             maxPostsPerRun: config.maxPostsPerRun,
             forceAutoPublish: config.forceAutoPublish,
@@ -506,12 +611,20 @@ export default function AgentPage() {
     },
     [
       config.autoGenerateReels,
+      config.contentSourceMode,
       config.forceAutoPublish,
       config.highInteractionMode,
       config.maxPostsPerRun,
       config.publishPlatforms,
       config.targetLanguage,
       config.targetTone,
+      config.trendArea,
+      config.trendFallbackToWatchlist,
+      config.trendLang,
+      config.trendMinScore,
+      config.trendSubreddit,
+      config.trendTopic,
+      config.trendWindow,
       loadAll,
       toast,
     ]
@@ -855,7 +968,13 @@ export default function AgentPage() {
             ) : (
               <Play className="h-4 w-4" />
             )}
-            {runningAll || config.isRunning ? "Running..." : "Run Now"}
+            {runningAll || config.isRunning
+              ? "Running..."
+              : config.contentSourceMode === "local_trends"
+                ? "Run Trends Now"
+                : config.contentSourceMode === "hybrid"
+                  ? "Run Hybrid Now"
+                  : "Run Now"}
           </button>
 
           {hasSavedSchedule ? (
@@ -907,6 +1026,12 @@ export default function AgentPage() {
                 Auto-Pilot Running {scheduleSummaryText}
               </span>
               <span className="ml-2 text-emerald-200/80">
+                ·{" "}
+                {config.contentSourceMode === "local_trends"
+                  ? `Local Trends (${config.trendArea || "India"})`
+                  : config.contentSourceMode === "hybrid"
+                    ? `Hybrid (${config.trendArea || "India"} + Watchlist)`
+                    : "Watchlist"}{" "}
                 · Language: {config.targetLanguage} ·{" "}
                 {config.forceAutoPublish
                   ? `Auto-Post: ${config.publishPlatforms.map((p) => p.toUpperCase()).join(" + ")}`
@@ -1116,8 +1241,22 @@ export default function AgentPage() {
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
                   {[
-                    { step: "1. Fetch", desc: `${activeSourcesCount} active source(s)` },
-                    { step: "2. Filter", desc: "Removes ads & low value" },
+                    {
+                      step: "1. Fetch",
+                      desc:
+                        config.contentSourceMode === "local_trends"
+                          ? `Trends: ${config.trendArea || "India"} (${config.trendWindow})`
+                          : config.contentSourceMode === "hybrid"
+                            ? `${activeSourcesCount} src + ${config.trendArea || "India"} trends`
+                            : `${activeSourcesCount} active source(s)`,
+                    },
+                    {
+                      step: "2. Filter",
+                      desc:
+                        config.contentSourceMode === "watchlist"
+                          ? "Removes ads & low value"
+                          : `Dedup + min score ${config.trendMinScore}`,
+                    },
                     { step: "3. Rewrite", desc: `${config.targetLanguage} scroll-stop hook` },
                     { step: "4. Visual", desc: "Custom feed image" },
                     {
@@ -1145,6 +1284,340 @@ export default function AgentPage() {
                     </div>
                   ))}
                 </div>
+              </div>
+
+              {/* Content Source Mode Selector (Watchlist / Local Trends / Smart Hybrid) */}
+              <div className="space-y-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:p-5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="flex items-center gap-2 font-display text-sm font-semibold sm:text-base">
+                      <TrendingUp className="h-4 w-4 text-teal-400" />
+                      Automation Content Source
+                    </h2>
+                    <p className="text-xs text-[var(--text-muted)]">
+                      Choose where Auto-Pilot pulls fresh topics from when your scheduled time arrives.
+                    </p>
+                  </div>
+                  <span className="rounded-full border border-teal-500/30 bg-teal-500/10 px-2.5 py-1 text-[11px] font-semibold text-teal-400">
+                    {config.contentSourceMode === "local_trends"
+                      ? `Local Trends · ${config.trendArea || "India"}`
+                      : config.contentSourceMode === "hybrid"
+                        ? `Smart Hybrid · ${config.trendArea || "India"}`
+                        : "Watchlist Only"}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  {SOURCE_MODE_OPTIONS.map((opt) => {
+                    const Icon = opt.icon;
+                    const active = config.contentSourceMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          updateAndAutoSaveConfig({ contentSourceMode: opt.id })
+                        }
+                        className={`flex flex-col items-start gap-1.5 rounded-xl border p-3.5 text-left transition ${
+                          active
+                            ? "border-teal-500/60 bg-teal-500/12 ring-1 ring-teal-500/30"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/45 hover:border-teal-500/35"
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span
+                            className={`flex items-center gap-1.5 text-xs font-semibold sm:text-sm ${
+                              active
+                                ? "text-teal-500 dark:text-teal-300"
+                                : "text-[var(--text-primary)]"
+                            }`}
+                          >
+                            <Icon className="h-4 w-4 shrink-0 text-teal-400" />
+                            {opt.label}
+                          </span>
+                          {active ? (
+                            <span className="h-2 w-2 rounded-full bg-teal-400" />
+                          ) : null}
+                        </div>
+                        <p className="text-[11px] leading-snug text-[var(--text-muted)]">
+                          {opt.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {config.contentSourceMode === "local_trends" ||
+                config.contentSourceMode === "hybrid" ? (
+                  <div className="space-y-4 rounded-xl border border-teal-500/25 bg-teal-500/[0.04] p-3.5 sm:p-4">
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+                      {/* Area Input + Presets */}
+                      <div className="space-y-2 lg:col-span-7">
+                        <label className="block text-xs font-semibold text-[var(--text-secondary)]">
+                          Target Region / City for Local Trends
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={trendAreaInput}
+                            onChange={(e) => setTrendAreaInput(e.target.value)}
+                            onBlur={() => {
+                              const cleaned = trendAreaInput.trim() || "India";
+                              setTrendAreaInput(cleaned);
+                              if (cleaned !== config.trendArea) {
+                                void updateAndAutoSaveConfig({ trendArea: cleaned });
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                const cleaned = trendAreaInput.trim() || "India";
+                                setTrendAreaInput(cleaned);
+                                void updateAndAutoSaveConfig({ trendArea: cleaned });
+                              }
+                            }}
+                            placeholder="e.g. Bihar, Patna, Delhi, India"
+                            className="min-h-[42px] flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium outline-none focus:border-teal-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const cleaned = trendAreaInput.trim() || "India";
+                              setTrendAreaInput(cleaned);
+                              void updateAndAutoSaveConfig({ trendArea: cleaned });
+                            }}
+                            className="min-h-[42px] rounded-xl bg-teal-600 px-3.5 text-xs font-semibold text-white transition hover:bg-teal-500"
+                          >
+                            Save Area
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {TREND_AREA_PRESETS.map((preset) => {
+                            const active =
+                              config.trendArea.toLowerCase() ===
+                              preset.toLowerCase();
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => {
+                                  setTrendAreaInput(preset);
+                                  void updateAndAutoSaveConfig({
+                                    trendArea: preset,
+                                  });
+                                }}
+                                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                  active
+                                    ? "border-teal-500/60 bg-teal-500/15 text-teal-400"
+                                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-teal-500/35"
+                                }`}
+                              >
+                                {preset}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Headline Language & Time Window */}
+                      <div className="grid grid-cols-2 gap-3 lg:col-span-5">
+                        <div className="space-y-2">
+                          <label className="block text-xs font-semibold text-[var(--text-secondary)]">
+                            Feed Language
+                          </label>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {(
+                              [
+                                { value: "hi", label: "हिंदी" },
+                                { value: "en", label: "EN" },
+                              ] as const
+                            ).map((item) => (
+                              <button
+                                key={item.value}
+                                type="button"
+                                onClick={() =>
+                                  updateAndAutoSaveConfig({
+                                    trendLang: item.value,
+                                  })
+                                }
+                                className={`min-h-[42px] rounded-xl border text-xs font-semibold transition ${
+                                  config.trendLang === item.value
+                                    ? "border-teal-500 bg-teal-500/15 text-teal-400"
+                                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+                                }`}
+                              >
+                                {item.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="block text-xs font-semibold text-[var(--text-secondary)]">
+                            Freshness Window
+                          </label>
+                          <select
+                            value={config.trendWindow}
+                            onChange={(e) =>
+                              updateAndAutoSaveConfig({
+                                trendWindow: e.target.value as
+                                  | "1h"
+                                  | "1d"
+                                  | "7d",
+                              })
+                            }
+                            aria-label="Local trends freshness window"
+                            className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-semibold outline-none focus:border-teal-500"
+                          >
+                            {TREND_WINDOW_OPTIONS.map((w) => (
+                              <option key={w.value} value={w.value}>
+                                {w.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      {/* Topic Focus */}
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">
+                          Topic Focus (Optional)
+                        </label>
+                        <select
+                          value={config.trendTopic}
+                          onChange={(e) =>
+                            updateAndAutoSaveConfig({
+                              trendTopic: e.target.value,
+                            })
+                          }
+                          aria-label="Local trends topic focus"
+                          className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium outline-none focus:border-teal-500"
+                        >
+                          {TREND_TOPIC_OPTIONS.map((t) => (
+                            <option key={t.label} value={t.value}>
+                              {t.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Optional Subreddit */}
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-[var(--text-secondary)]">
+                          Local Subreddit (Optional)
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={trendSubredditInput}
+                            onChange={(e) =>
+                              setTrendSubredditInput(e.target.value)
+                            }
+                            onBlur={() => {
+                              const cleaned = trendSubredditInput
+                                .trim()
+                                .replace(/^\/?r\//i, "");
+                              setTrendSubredditInput(cleaned);
+                              if (cleaned !== config.trendSubreddit) {
+                                void updateAndAutoSaveConfig({
+                                  trendSubreddit: cleaned,
+                                });
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                const cleaned = trendSubredditInput
+                                  .trim()
+                                  .replace(/^\/?r\//i, "");
+                                setTrendSubredditInput(cleaned);
+                                void updateAndAutoSaveConfig({
+                                  trendSubreddit: cleaned,
+                                });
+                              }
+                            }}
+                            placeholder="e.g. bihar or india"
+                            className="min-h-[42px] w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-medium outline-none focus:border-teal-500"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Min Viral Score Slider */}
+                      <div>
+                        <div className="mb-1.5 flex items-center justify-between text-xs">
+                          <span className="font-semibold text-[var(--text-secondary)]">
+                            Min Viral Score
+                          </span>
+                          <span className="rounded-md bg-teal-500/15 px-2 py-0.5 font-mono text-[11px] font-bold text-teal-400">
+                            {config.trendMinScore}/100
+                          </span>
+                        </div>
+                        <div className="flex min-h-[42px] items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3">
+                          <input
+                            type="range"
+                            min={40}
+                            max={95}
+                            step={5}
+                            value={config.trendMinScore}
+                            onChange={(e) => {
+                              const val = Number(e.target.value);
+                              setConfig((prev) => ({
+                                ...prev,
+                                trendMinScore: val,
+                              }));
+                            }}
+                            onMouseUp={(e) =>
+                              updateAndAutoSaveConfig({
+                                trendMinScore: Number(
+                                  (e.target as HTMLInputElement).value
+                                ),
+                              })
+                            }
+                            onTouchEnd={(e) =>
+                              updateAndAutoSaveConfig({
+                                trendMinScore: Number(
+                                  (e.target as HTMLInputElement).value
+                                ),
+                              })
+                            }
+                            onKeyUp={(e) =>
+                              updateAndAutoSaveConfig({
+                                trendMinScore: Number(
+                                  (e.target as HTMLInputElement).value
+                                ),
+                              })
+                            }
+                            aria-label="Minimum viral score for local trends"
+                            className="w-full accent-teal-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {config.contentSourceMode === "local_trends" ? (
+                      <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-3 py-2.5 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={config.trendFallbackToWatchlist}
+                          onChange={(e) =>
+                            updateAndAutoSaveConfig({
+                              trendFallbackToWatchlist: e.target.checked,
+                            })
+                          }
+                          className="h-4 w-4 accent-teal-600"
+                        />
+                        <div>
+                          <span className="font-semibold text-[var(--text-primary)]">
+                            Fallback to Watchlist if no fresh trend qualifies
+                          </span>
+                          <p className="text-[11px] text-[var(--text-muted)]">
+                            Prevents missed scheduled slots when all regional stories are already posted or score below {config.trendMinScore}/100.
+                          </p>
+                        </div>
+                      </label>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
 
               {/* Language & Tone + Persistent Auto-Save Schedule Cards */}
@@ -1207,7 +1680,11 @@ export default function AgentPage() {
 
                     <div>
                       <label className="mb-1.5 block text-xs font-medium text-[var(--text-secondary)]">
-                        Top Picks per Source
+                        {config.contentSourceMode === "local_trends"
+                          ? "Top Trends per Run"
+                          : config.contentSourceMode === "hybrid"
+                            ? "Max Posts per Run"
+                            : "Top Picks per Source"}
                       </label>
                       <select
                         value={config.maxPostsPerRun}

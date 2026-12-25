@@ -14,4 +14,9 @@ export {
   AutomationConfig,
   type IAutomationConfig,
 } from "./AutomationConfig";
+export { CommentItem, type ICommentItem } from "./CommentItem";
+export {
+  CommentAutomationConfig,
+  type ICommentAutomationConfig,
+} from "./CommentAutomationConfig";
 export { User, type IUser } from "./User";

@@ -7,6 +7,7 @@ import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
 import { AccountCollection } from "../models/AccountCollection";
 import {
   AutomationConfig,
+  type AutomationContentSourceMode,
   type AutomationScheduleMode,
   type IAutomationConfig,
   type LiveAutomationStage,
@@ -31,6 +32,14 @@ export interface AutomationConfigPlain {
   collectionId?: string | null;
   isEnabled: boolean;
   scheduleMode: AutomationScheduleMode;
+  contentSourceMode: AutomationContentSourceMode;
+  trendArea: string;
+  trendLang: "en" | "hi";
+  trendWindow: "1h" | "1d" | "7d";
+  trendTopic: string;
+  trendSubreddit: string;
+  trendMinScore: number;
+  trendFallbackToWatchlist: boolean;
   intervalMinutes: number;
   dailyTimes: string[];
   timezone: string;
@@ -252,6 +261,14 @@ export async function getOrCreateAutomationConfig(
       collectionId: identity.collectionId,
       isEnabled: false,
       scheduleMode: "interval",
+      contentSourceMode: "watchlist",
+      trendArea: "India",
+      trendLang: "hi",
+      trendWindow: "1d",
+      trendTopic: "",
+      trendSubreddit: "",
+      trendMinScore: 60,
+      trendFallbackToWatchlist: true,
       intervalMinutes: 0,
       dailyTimes: [],
       timezone: DEFAULT_AUTOMATION_TIMEZONE,
@@ -277,6 +294,22 @@ export async function getOrCreateAutomationConfig(
     ...(doc as unknown as AutomationConfigPlain),
     collectionId: identity.collectionId,
     scheduleMode: raw.scheduleMode === "daily_times" ? "daily_times" : "interval",
+    contentSourceMode:
+      raw.contentSourceMode === "local_trends" || raw.contentSourceMode === "hybrid"
+        ? raw.contentSourceMode
+        : "watchlist",
+    trendArea: (raw.trendArea || "India").trim(),
+    trendLang: raw.trendLang === "en" ? "en" : "hi",
+    trendWindow:
+      raw.trendWindow === "1h" || raw.trendWindow === "7d" ? raw.trendWindow : "1d",
+    trendTopic: (raw.trendTopic || "").trim(),
+    trendSubreddit: (raw.trendSubreddit || "").trim(),
+    trendMinScore:
+      typeof raw.trendMinScore === "number" ? raw.trendMinScore : 60,
+    trendFallbackToWatchlist:
+      typeof raw.trendFallbackToWatchlist === "boolean"
+        ? raw.trendFallbackToWatchlist
+        : true,
     dailyTimes: normalizeDailyTimes(raw.dailyTimes),
     timezone: normalizeTimezone(raw.timezone),
     publishPlatforms: normalizePublishPlatforms(raw.publishPlatforms, ["facebook"]),
@@ -290,6 +323,14 @@ export async function updateAutomationConfig(
     action?: "pause" | "resume" | "stop";
     isEnabled?: boolean;
     scheduleMode?: AutomationScheduleMode;
+    contentSourceMode?: AutomationContentSourceMode;
+    trendArea?: string;
+    trendLang?: "en" | "hi";
+    trendWindow?: "1h" | "1d" | "7d";
+    trendTopic?: string;
+    trendSubreddit?: string;
+    trendMinScore?: number;
+    trendFallbackToWatchlist?: boolean;
     intervalMinutes?: number;
     dailyTimes?: string[];
     timezone?: string;
@@ -451,6 +492,14 @@ export async function updateAutomationConfig(
     dailyTimes: _ignoredDailyTimes,
     timezone: _ignoredTimezone,
     scheduleMode: _ignoredMode,
+    contentSourceMode: rawContentSourceMode,
+    trendArea: rawTrendArea,
+    trendLang: rawTrendLang,
+    trendWindow: rawTrendWindow,
+    trendTopic: rawTrendTopic,
+    trendSubreddit: rawTrendSubreddit,
+    trendMinScore: rawTrendMinScore,
+    trendFallbackToWatchlist: rawTrendFallback,
     ...rawDbPatch
   } = patch;
   void _ignoredAction;
@@ -463,12 +512,50 @@ export async function updateAutomationConfig(
       ? normalizePublishPlatforms(rawPlatforms, ["facebook"])
       : undefined;
 
+  const normalizedSourcePatch: Record<string, unknown> = {};
+  if (
+    rawContentSourceMode === "watchlist" ||
+    rawContentSourceMode === "local_trends" ||
+    rawContentSourceMode === "hybrid"
+  ) {
+    normalizedSourcePatch.contentSourceMode = rawContentSourceMode;
+  }
+  if (typeof rawTrendArea === "string") {
+    normalizedSourcePatch.trendArea = rawTrendArea.trim() || "India";
+  }
+  if (rawTrendLang === "en" || rawTrendLang === "hi") {
+    normalizedSourcePatch.trendLang = rawTrendLang;
+  }
+  if (rawTrendWindow === "1h" || rawTrendWindow === "1d" || rawTrendWindow === "7d") {
+    normalizedSourcePatch.trendWindow = rawTrendWindow;
+  }
+  if (typeof rawTrendTopic === "string") {
+    normalizedSourcePatch.trendTopic = rawTrendTopic.trim();
+  }
+  if (typeof rawTrendSubreddit === "string") {
+    normalizedSourcePatch.trendSubreddit = rawTrendSubreddit
+      .trim()
+      .replace(/^https?:\/\/(www\.)?reddit\.com\/r\//i, "")
+      .replace(/^\/?r\//i, "")
+      .replace(/[^a-zA-Z0-9_]/g, "");
+  }
+  if (typeof rawTrendMinScore === "number" && Number.isFinite(rawTrendMinScore)) {
+    normalizedSourcePatch.trendMinScore = Math.max(
+      0,
+      Math.min(100, Math.round(rawTrendMinScore))
+    );
+  }
+  if (typeof rawTrendFallback === "boolean") {
+    normalizedSourcePatch.trendFallbackToWatchlist = rawTrendFallback;
+  }
+
   const updated = await AutomationConfig.findOneAndUpdate(
     { key: identity.key },
     {
       $setOnInsert: { key: identity.key },
       $set: {
         ...rawDbPatch,
+        ...normalizedSourcePatch,
         collectionId: identity.collectionId,
         ...(normalizedPlatforms ? { publishPlatforms: normalizedPlatforms } : {}),
         scheduleMode: nextScheduleMode,
@@ -563,6 +650,19 @@ async function checkAndRunSingleCollection(
         collectionId,
         configKey,
         triggerType: "cron",
+        contentSourceMode: locked.contentSourceMode || "watchlist",
+        trendConfig: {
+          area: locked.trendArea || "India",
+          lang: locked.trendLang === "en" ? "en" : "hi",
+          window:
+            locked.trendWindow === "1h" || locked.trendWindow === "7d"
+              ? locked.trendWindow
+              : "1d",
+          topic: locked.trendTopic || "",
+          subreddit: locked.trendSubreddit || "",
+          minScore: Number(locked.trendMinScore ?? 60),
+          fallbackToWatchlist: locked.trendFallbackToWatchlist ?? true,
+        },
         highInteractionMode: locked.highInteractionMode,
         maxPostsPerRun: locked.maxPostsPerRun,
         forceAutoPublish: locked.forceAutoPublish,

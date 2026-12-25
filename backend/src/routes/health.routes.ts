@@ -1,5 +1,11 @@
 import { Router } from "express";
-import { isGeminiConfigured } from "../ai/genai";
+import fsSync from "node:fs";
+import ffmpegStatic from "ffmpeg-static";
+import {
+  getGeminiCircuitStatus,
+  getGeminiTokenStats,
+  isGeminiConfigured,
+} from "../ai/genai";
 import { connectToDatabase, isMongoConfigured } from "../db/mongodb";
 import {
   resolveRequestUser,
@@ -12,6 +18,7 @@ import {
   verifyFacebookConnection,
 } from "../services/facebookPublisher";
 import { isCloudflareImageConfigured } from "../services/imageService";
+import { getHfVideoSpaceStatus } from "../services/hfVideoService";
 import {
   isInstagramConfigured,
   verifyInstagramConnection,
@@ -135,8 +142,8 @@ healthRouter.get(
         tokenPresent: fb.tokenPresent,
         graphVersion: "v26.0",
         message: fb.configured
-          ? "Meta Graph API v26.0 Page credentials configured."
-          : "Set FACEBOOK_PAGE_ID and FACEBOOK_PAGE_ACCESS_TOKEN for 1-click Page publishing & scheduling.",
+          ? "Meta Graph API v26.0 Page credentials configured in this collection."
+          : "Open Accounts (/collections) -> Edit -> Facebook Page to connect your Page ID and Token.",
         liveVerification: liveMeta,
       },
       instagram: {
@@ -148,7 +155,7 @@ healthRouter.get(
           ? ig.mediaPublicUrlReady
             ? "Instagram Business/Reels Graph API ready."
             : "Instagram linked, but set IMAGE_STORAGE_PROVIDER=cloudinary or PUBLIC_BACKEND_URL=https://... so Instagram can fetch media."
-          : "Link an Instagram Professional account to FACEBOOK_PAGE_ID or set INSTAGRAM_ACCOUNT_ID + INSTAGRAM_ACCESS_TOKEN.",
+          : "Open Accounts (/collections) -> Edit -> Instagram or link an Instagram Professional account to this collection's Facebook Page.",
         liveVerification: liveInstagram,
       },
       youtube: {
@@ -159,7 +166,7 @@ healthRouter.get(
         privacyStatus: yt.privacyStatus,
         message: yt.configured
           ? `YouTube Data API v3 ready (${yt.privacyStatus} Shorts uploads).`
-          : "Set YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, and YOUTUBE_REFRESH_TOKEN for free YouTube Shorts uploads.",
+          : "Open Accounts (/collections) -> Edit -> YouTube Shorts to connect Google OAuth credentials.",
         liveVerification: liveYouTube,
       },
       cron: {
@@ -171,5 +178,87 @@ healthRouter.get(
     };
 
     return res.json(health);
+  })
+);
+
+/**
+ * Authenticated runtime diagnostics for local & deployed environments:
+ * Gemini circuit breakers + token usage, Cloudflare FLUX, FFmpeg, and Voice-Clone status.
+ */
+healthRouter.get(
+  "/pipeline",
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const authUser = await resolveRequestUser(req);
+    if (!authUser) {
+      return res.status(401).json({ error: "Authentication required." });
+    }
+
+    const customFfmpeg = process.env.FFMPEG_PATH?.trim();
+    const ffmpegAvailable = Boolean(
+      (customFfmpeg && fsSync.existsSync(customFfmpeg)) ||
+        (ffmpegStatic && fsSync.existsSync(ffmpegStatic))
+    );
+
+    const localTtsUrl = process.env.LOCAL_TTS_URL?.trim() || "";
+    let voiceClone: {
+      configured: boolean;
+      reachable: boolean;
+      loaded: boolean;
+      mode: "voice-clone" | "edge-neural";
+    } = {
+      configured: Boolean(localTtsUrl),
+      reachable: false,
+      loaded: false,
+      mode: "edge-neural",
+    };
+
+    if (localTtsUrl) {
+      const healthUrl = localTtsUrl.replace(/\/tts\/?$/i, "/health");
+      try {
+        const hRes = await fetch(healthUrl, { signal: AbortSignal.timeout(2000) });
+        if (hRes.ok) {
+          const hJson = (await hRes.json().catch(() => ({}))) as { loaded?: boolean };
+          voiceClone = {
+            configured: true,
+            reachable: true,
+            loaded: Boolean(hJson.loaded),
+            mode: hJson.loaded ? "voice-clone" : "edge-neural",
+          };
+        }
+      } catch {
+        voiceClone = {
+          configured: true,
+          reachable: false,
+          loaded: false,
+          mode: "edge-neural",
+        };
+      }
+    }
+
+    return res.json({
+      environment: process.env.NODE_ENV || "development",
+      timestamp: new Date().toISOString(),
+      gemini: {
+        configured: isGeminiConfigured(),
+        primaryWriter: AI_MODELS.writerPrimary,
+        stableFallback: AI_MODELS.writerStable,
+        openCircuits: getGeminiCircuitStatus(),
+        tokenStats: getGeminiTokenStats(),
+      },
+      visuals: {
+        cloudflareFluxConfigured: isCloudflareImageConfigured(),
+        mode: "sequential-one-by-one",
+        hfAiMotionVideo: getHfVideoSpaceStatus(),
+      },
+      audio: {
+        voiceClone,
+        fallbackVoiceEngine: "edge-neural-bold-male",
+      },
+      video: {
+        ffmpegAvailable,
+        transitionSfx: "disabled",
+        musicBed: "dynamic-sidechain-ducked",
+      },
+    });
   })
 );

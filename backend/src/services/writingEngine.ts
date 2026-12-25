@@ -499,6 +499,7 @@ export async function generateHumanPost(params: {
   imageStyle: ImageStyle;
   aspectRatio: AspectRatio;
   recommendedAngle?: string;
+  onStatus?: (msg: string) => void;
 }): Promise<GeneratedPostPayload> {
   const recentHistory = await fetchRecentPostHistory(6, params.collectionId);
   const selectedFramework = pickFramework(params.framework, recentHistory);
@@ -546,55 +547,64 @@ Output compact JSON matching schema:
     temperature: 0.84,
     maxOutputTokens: 2250,
     thinkingBudget: 256,
+    timeoutMs: 42_000,
+    onStatus: params.onStatus,
   });
 
-  // Low-cost text-only anti-slop repair (runs on lightweight triage model, zero thinking tokens)
+  // Low-cost text-only anti-slop repair (non-fatal: keeps initial draft if cleanup times out)
   const combined = `${data.hookLine}\n${data.postBody}\n${data.engagementCta}`;
   const hits = findBlacklistedPhrases(combined, params.brandVoice?.bannedWords);
   let finalData = data;
   let finalModel = modelUsed;
 
   if (hits.length > 0) {
-    const cleanupSchema = {
-      type: Type.OBJECT,
-      properties: {
-        hookLine: { type: Type.STRING },
-        postBody: { type: Type.STRING },
-        engagementCta: { type: Type.STRING },
-        alternateHooks: { type: Type.ARRAY, items: { type: Type.STRING } },
-      },
-      required: ["hookLine", "postBody", "engagementCta", "alternateHooks"],
-    };
-    const cleanPass = await generateStructuredJson<{
-      hookLine: string;
-      postBody: string;
-      engagementCta: string;
-      alternateHooks: string[];
-    }>({
-      model: AI_MODELS.triage,
-      fallbackModel: AI_MODELS.writerFallback,
-      systemInstruction: `Replace clichés (${hits.join(",")}) in ${params.language}. Keep \\n\\n breaks & punch.`,
-      prompt: JSON.stringify({
-        hookLine: data.hookLine,
-        postBody: data.postBody,
-        engagementCta: data.engagementCta,
-        alternateHooks: data.alternateHooks,
-      }),
-      responseSchema: cleanupSchema,
-      temperature: 0.65,
-      maxOutputTokens: 650,
-      thinkingBudget: 0,
-    });
-    finalData = {
-      ...data,
-      hookLine: cleanPass.data.hookLine || data.hookLine,
-      postBody: cleanPass.data.postBody || data.postBody,
-      engagementCta: cleanPass.data.engagementCta || data.engagementCta,
-      alternateHooks: cleanPass.data.alternateHooks?.length
-        ? cleanPass.data.alternateHooks
-        : data.alternateHooks,
-    };
-    finalModel = cleanPass.modelUsed;
+    try {
+      params.onStatus?.(`Polishing clichés (${hits.length} detected) with ${AI_MODELS.triage}...`);
+      const cleanupSchema = {
+        type: Type.OBJECT,
+        properties: {
+          hookLine: { type: Type.STRING },
+          postBody: { type: Type.STRING },
+          engagementCta: { type: Type.STRING },
+          alternateHooks: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: ["hookLine", "postBody", "engagementCta", "alternateHooks"],
+      };
+      const cleanPass = await generateStructuredJson<{
+        hookLine: string;
+        postBody: string;
+        engagementCta: string;
+        alternateHooks: string[];
+      }>({
+        model: AI_MODELS.triage,
+        fallbackModel: AI_MODELS.writerFallback,
+        systemInstruction: `Replace clichés (${hits.join(",")}) in ${params.language}. Keep \\n\\n breaks & punch.`,
+        prompt: JSON.stringify({
+          hookLine: data.hookLine,
+          postBody: data.postBody,
+          engagementCta: data.engagementCta,
+          alternateHooks: data.alternateHooks,
+        }),
+        responseSchema: cleanupSchema,
+        temperature: 0.65,
+        maxOutputTokens: 650,
+        thinkingBudget: 0,
+        timeoutMs: 22_000,
+        onStatus: params.onStatus,
+      });
+      finalData = {
+        ...data,
+        hookLine: cleanPass.data.hookLine || data.hookLine,
+        postBody: cleanPass.data.postBody || data.postBody,
+        engagementCta: cleanPass.data.engagementCta || data.engagementCta,
+        alternateHooks: cleanPass.data.alternateHooks?.length
+          ? cleanPass.data.alternateHooks
+          : data.alternateHooks,
+      };
+      finalModel = cleanPass.modelUsed;
+    } catch {
+      params.onStatus?.("Cliché polish skipped (keeping primary verified draft).");
+    }
   }
 
   const normalizedHashtags = (finalData.hashtags || [])

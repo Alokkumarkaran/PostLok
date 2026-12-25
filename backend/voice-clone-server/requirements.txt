@@ -1,3 +1,4 @@
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
-coqui-tts>=0.24.0
+coqui-tts[codec]>=0.24.0
+soundfile>=0.12.0

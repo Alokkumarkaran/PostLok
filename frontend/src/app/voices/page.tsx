@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
+  Copy,
   Edit3,
   Mic,
   Mic2,
@@ -54,6 +55,15 @@ interface VoiceFormState {
   isDefault: boolean;
 }
 
+const VOICE_CLONE_SCRIPTS: Record<ContentLanguage, string> = {
+  Hindi:
+    "नमस्ते दोस्तों, आज हम एक ऐसी सच्चाई की बात कर रहे हैं जिसे ज्यादातर लोग नजरअंदाज कर देते हैं। जब आप किसी खबर या विचार को गहराई से समझते हैं, तभी आपको असली तस्वीर दिखती है। इसलिए हमेशा शांत दिमाग से सोचिए और पूरे आत्मविश्वास के साथ सही फैसला लीजिए।",
+  Hinglish:
+    "Namaste doston, aaj hum ek aisi real baat kar rahe hain jo zyada tar log miss kar dete hain. Jab aap kisi trend ya news ko calm mind aur clarity ke saath samajhte hain, tabhi aapko asli picture dikhti hai. Isliye hamesha confidence ke saath boliye aur sahi decision lijiye.",
+  English:
+    "Hey everyone, today we are looking at a simple truth that most people completely overlook. When you slow down and actually understand what is happening behind the headlines, the real picture becomes crystal clear. Stay sharp, trust the facts, and make your next move with confidence.",
+};
+
 const EMPTY_FORM: VoiceFormState = {
   name: "",
   pageHandle: "",
@@ -81,6 +91,8 @@ export default function VoicesPage() {
   const [form, setForm] = useState<VoiceFormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [isRecordingSample, setIsRecordingSample] = useState(false);
+  const [scriptLang, setScriptLang] = useState<ContentLanguage>("Hindi");
+  const [copiedScript, setCopiedScript] = useState(false);
   const recorderRef = useRef<MicRecorderHandle | null>(null);
 
   const loadVoices = useCallback(async () => {
@@ -102,11 +114,13 @@ export default function VoicesPage() {
   const openCreate = () => {
     setEditingId(null);
     setForm(EMPTY_FORM);
+    setScriptLang("Hindi");
     setModalOpen(true);
   };
 
   const openEdit = (v: BrandVoiceDTO) => {
     setEditingId(v._id);
+    setScriptLang(v.defaultLanguage || "Hindi");
     setForm({
       name: v.name,
       pageHandle: v.pageHandle || "",
@@ -134,7 +148,7 @@ export default function VoicesPage() {
     }
 
     const handle = await startMicRecording({
-      maxDurationMs: 20000,
+      maxDurationMs: 25000,
       onComplete: (dataUrl) => {
         setIsRecordingSample(false);
         setForm((prev) => ({
@@ -639,8 +653,10 @@ export default function VoicesPage() {
                       Clone Your Real Voice Sample (Optional · 100% Free via LOCAL_TTS_URL)
                     </p>
                     <p className="text-[11px] text-[var(--text-muted)]">
-                      Record or upload a clear 10–15s clip. Used automatically when running{" "}
-                      <code className="text-[10px]">voice-clone-server</code>.
+                      Record or upload a clear 12–18s clip. Automatic AI cloning uses{" "}
+                      <code className="text-[10px]">LOCAL_TTS_URL</code> ({" "}
+                      <code className="text-[10px]">voice-clone-server</code>). Without it, use{" "}
+                      <strong>Upload Audio / Record My Voice</strong> in Video Studio to mix your real voice directly.
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -659,7 +675,7 @@ export default function VoicesPage() {
                         </>
                       ) : (
                         <>
-                          <Mic className="h-3 w-3 text-rose-400" /> Record 10s
+                          <Mic className="h-3 w-3 text-rose-400" /> Record 15s
                         </>
                       )}
                     </button>
@@ -673,6 +689,58 @@ export default function VoicesPage() {
                       />
                     </label>
                   </div>
+                </div>
+
+                {/* Reading Script / Teleprompter (What to Say While Recording) */}
+                <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)]/90 p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-teal-400">
+                      Read This Aloud (12–18s · One Smooth Natural Take)
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {LANGUAGES.map((lang) => (
+                        <button
+                          key={lang}
+                          type="button"
+                          onClick={() => setScriptLang(lang)}
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${
+                            scriptLang === lang
+                              ? "bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40"
+                              : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {lang}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(
+                            VOICE_CLONE_SCRIPTS[scriptLang]
+                          );
+                          setCopiedScript(true);
+                          setTimeout(() => setCopiedScript(false), 1800);
+                        }}
+                        className="ml-1 inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] hover:border-teal-500/40"
+                      >
+                        {copiedScript ? (
+                          <>
+                            <Check className="h-3 w-3 text-emerald-400" /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" /> Copy
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="rounded-md bg-[var(--bg-subtle)]/60 p-2.5 text-xs leading-relaxed text-[var(--text-primary)]">
+                    &ldquo;{VOICE_CLONE_SCRIPTS[scriptLang]}&rdquo;
+                  </p>
+                  <p className="text-[10px] text-[var(--text-muted)]">
+                    Tips: Quiet room · Mic 15–20 cm away · Deep, confident, natural pace — speak smoothly without long pauses.
+                  </p>
                 </div>
 
                 {form.voiceSampleDataUrl ? (

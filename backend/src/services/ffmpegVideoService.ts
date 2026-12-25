@@ -20,6 +20,7 @@ import {
   type VideoMotionStyle,
 } from "../shared/constants";
 import type { VideoSceneDTO } from "../shared/types";
+import { generateOneImpactAiVideoClip } from "./hfVideoService";
 import { saveGeneratedVideo } from "./storageService";
 import {
   synthesizeContinuousStoryboardAudio,
@@ -42,6 +43,7 @@ export interface RenderReelMp4Params {
   voiceSampleDataUrl?: string;
   audioMood?: string;
   customVoiceoverDataUrl?: string;
+  enableHfMotionClip?: boolean;
   onProgress?: (pct: number, message: string) => void;
 }
 
@@ -52,11 +54,19 @@ export interface RenderReelMp4Result {
   sceneCount: number;
   voiceoverCount: number;
   sizeBytes: number;
+  voiceUsed?: string;
+  voiceWarning?: string;
+  updatedScenes?: VideoSceneDTO[];
+  aiClipSceneIndex?: number;
+  aiClipUrl?: string;
+  aiClipProvider?: string;
+  aiClipNote?: string;
 }
 
 interface PreparedScene {
   index: number;
   imagePath: string;
+  videoClipPath?: string;
   caption: string;
   highlightWord: string;
   voiceoverLine: string;
@@ -835,29 +845,41 @@ async function probeAudioDurationSec(
 
 function getZoompanExpression(motionPattern: number, frames: number): string {
   const f = Math.max(2, frames - 1);
-  const ease = `(1-pow(1-on/${f},2.4))`;
+  // Smooth cinematic ease-in-out S-curve for richer, more energetic, zero-jitter camera motion
+  const t = `(on/${f})`;
+  const ease = `(0.5-0.5*cos(PI*${t}))`;
   switch (motionPattern % 10) {
     case 0:
-      return `z='1.02+0.085*${ease}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
+      // Dramatic hook push-in
+      return `z='1.02+0.15*${ease}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
     case 1:
-      return `z='1.105-0.085*${ease}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
+      // Bold cinematic pull-out reveal
+      return `z='1.17-0.14*${ease}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`;
     case 2:
-      return `z='1.08':x='(iw-iw/zoom)*${ease}':y='(ih-ih/zoom)/2'`;
+      // Dynamic sweep left -> right with slight zoom lift
+      return `z='1.11+0.04*${ease}':x='(iw-iw/zoom)*${ease}':y='(ih-ih/zoom)/2'`;
     case 3:
-      return `z='1.08':x='(iw-iw/zoom)*(1-${ease})':y='(ih-ih/zoom)/2'`;
+      // Dynamic sweep right -> left with slight zoom release
+      return `z='1.15-0.04*${ease}':x='(iw-iw/zoom)*(1-${ease})':y='(ih-ih/zoom)/2'`;
     case 4:
-      return `z='1.05+0.045*${ease}':x='(iw-iw/zoom)*${ease}':y='(ih-ih/zoom)*(0.2+0.6*${ease})'`;
+      // Kinetic diagonal rise
+      return `z='1.06+0.10*${ease}':x='(iw-iw/zoom)*${ease}':y='(ih-ih/zoom)*(0.18+0.64*${ease})'`;
     case 5:
-      return `z='1.095-0.045*${ease}':x='(iw-iw/zoom)*(1-${ease})':y='(ih-ih/zoom)*(0.8-0.6*${ease})'`;
+      // Diagonal drift pullback
+      return `z='1.16-0.09*${ease}':x='(iw-iw/zoom)*(1-${ease})':y='(ih-ih/zoom)*(0.82-0.64*${ease})'`;
     case 6:
-      return `z='1.07':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(0.75-0.45*${ease})'`;
+      // Vertical pedestal up reveal
+      return `z='1.13':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(0.82-0.64*${ease})'`;
     case 7:
-      return `z='1.07':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(0.25+0.45*${ease})'`;
+      // Vertical pedestal down reveal
+      return `z='1.13':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*(0.18+0.64*${ease})'`;
     case 8:
-      return `z='1.03+0.065*${ease}':x='(iw-iw/zoom)*(0.35+0.3*${ease})':y='ih/2-(ih/zoom/2)'`;
+      // Energetic push + subtle lateral parallax
+      return `z='1.04+0.12*${ease}':x='(iw-iw/zoom)*(0.25+0.5*${ease})':y='ih/2-(ih/zoom/2)'`;
     case 9:
     default:
-      return `z='1.09-0.055*${ease}':x='(iw-iw/zoom)*(0.65-0.3*${ease})':y='ih/2-(ih/zoom/2)'`;
+      // Warm settling outro pullback + gentle drift
+      return `z='1.15-0.10*${ease}':x='(iw-iw/zoom)*(0.75-0.5*${ease})':y='ih/2-(ih/zoom/2)'`;
   }
 }
 
@@ -987,6 +1009,59 @@ export async function renderReelMp4WithFfmpeg(
       throw new Error("Could not load any Cloudflare scene images for FFmpeg.");
     }
 
+    // Optional single high-impact AI motion video clip via public Hugging Face Spaces (@gradio/client)
+    // Strictly non-fatal: on quota (100%), timeout, or offline Space, falls back cleanly to enhanced FFmpeg motion.
+    const workingScenes: VideoSceneDTO[] = rawScenes.map((s) => ({ ...s }));
+    let aiClipSceneIndex: number | undefined;
+    let aiClipUrl: string | undefined;
+    let aiClipProvider: string | undefined;
+    let aiClipNote: string | undefined;
+
+    if (params.enableHfMotionClip !== false && workingScenes.length >= 1) {
+      const hasExistingClip = workingScenes.some((s) => Boolean(s.videoClipUrl));
+      if (hasExistingClip) {
+        const existingIdx = workingScenes.findIndex((s) => Boolean(s.videoClipUrl));
+        aiClipSceneIndex = existingIdx;
+        aiClipUrl = workingScenes[existingIdx].videoClipUrl;
+        aiClipProvider = workingScenes[existingIdx].videoClipProvider || "cached-hf-clip";
+        aiClipNote = `Reusing AI motion clip on Scene ${existingIdx + 1} (${aiClipProvider}).`;
+      } else {
+        const hfRes = await generateOneImpactAiVideoClip({
+          postId: params.postId,
+          scenes: workingScenes,
+          hookContext: params.hookOverlay,
+          onStatus: (msg) => params.onProgress?.(7, msg),
+        });
+        if (hfRes.ok && hfRes.videoClipUrl && hfRes.sceneIndex >= 0) {
+          aiClipSceneIndex = hfRes.sceneIndex;
+          aiClipUrl = hfRes.videoClipUrl;
+          aiClipProvider = hfRes.provider;
+          workingScenes[hfRes.sceneIndex] = {
+            ...workingScenes[hfRes.sceneIndex],
+            videoClipUrl: hfRes.videoClipUrl,
+            videoClipProvider: hfRes.provider,
+          };
+          aiClipNote = `Scene ${hfRes.sceneIndex + 1} upgraded with AI Motion Video (${hfRes.provider}).`;
+          params.onProgress?.(8, aiClipNote);
+        } else if (hfRes.skippedReason) {
+          aiClipNote = hfRes.skippedReason;
+          params.onProgress?.(8, `HF AI Video skipped: ${hfRes.skippedReason}`);
+        }
+      }
+    }
+
+    const downloadedVideoClips: Array<string | undefined> = [];
+    for (let i = 0; i < workingScenes.length; i += 1) {
+      const clipUrl = workingScenes[i].videoClipUrl;
+      if (clipUrl) {
+        const clipPath = path.join(workDir, `scene_${i}_clip.mp4`);
+        const ok = await resolveImageToLocalFile(clipUrl, clipPath);
+        downloadedVideoClips.push(ok ? clipPath : undefined);
+      } else {
+        downloadedVideoClips.push(undefined);
+      }
+    }
+
     const isHindi = params.language === "Hindi";
     const resolvedSceneTexts = rawScenes.map((sc, i) =>
       resolveSceneCaptionAndVoice(
@@ -1014,6 +1089,8 @@ export async function renderReelMp4WithFfmpeg(
     let continuousVoicePath: string | undefined;
     let continuousLeadTrimSec = 0;
     let continuousSceneTimings: Array<{ startSec: number; endSec: number }> = [];
+    let resolvedVoiceUsed = customVoicePath ? "custom-recording" : "";
+    let resolvedVoiceWarning: string | undefined;
     const voicePaths: Array<string | undefined> = [];
     const voiceDurations: number[] = [];
 
@@ -1041,13 +1118,59 @@ export async function renderReelMp4WithFfmpeg(
       });
 
       if (continuous && continuous.audioBuffer.byteLength > 256) {
-        continuousVoicePath = path.join(workDir, "voice_continuous.mp3");
-        await fs.writeFile(continuousVoicePath, continuous.audioBuffer);
+        const isCloned = continuous.voiceUsed === "local-voice-clone";
+        const ext = isCloned ? "wav" : "mp3";
+        const rawVoicePath = path.join(workDir, `voice_continuous.${ext}`);
+        await fs.writeFile(rawVoicePath, continuous.audioBuffer);
+        continuousVoicePath = rawVoicePath;
         continuousLeadTrimSec = continuous.leadTrimSec;
         continuousSceneTimings = continuous.sceneTimings;
+        resolvedVoiceUsed = continuous.voiceUsed;
+        resolvedVoiceWarning = continuous.voiceFallbackReason;
+
+        // Tighten unnatural AI dead-air gaps (>0.26s -> 0.12s) on cloned voice while keeping natural breaths,
+        // then re-probe exact duration so scene cuts & kinetic captions stay frame-accurate.
+        if (isCloned) {
+          const tightPath = path.join(workDir, "voice_continuous_tight.wav");
+          try {
+            await execFileAsync(
+              ffmpegPath,
+              [
+                "-y",
+                "-i",
+                rawVoicePath,
+                "-af",
+                "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-42dB:stop_periods=-1:stop_duration=0.26:stop_threshold=-38dB:stop_silence=0.12,atempo=1.06",
+                "-ar",
+                "44100",
+                tightPath,
+              ],
+              { timeout: 15000 }
+            );
+            const tightDur = await probeAudioDurationSec(ffmpegPath, tightPath);
+            if (tightDur > 0.5 && continuous.totalAudioSec > 0.5) {
+              const scale = tightDur / continuous.totalAudioSec;
+              continuousVoicePath = tightPath;
+              continuousLeadTrimSec = 0;
+              continuousSceneTimings = continuous.sceneTimings.map((t, idx, arr) => ({
+                startSec: idx === 0 ? 0 : Number((t.startSec * scale).toFixed(3)),
+                endSec:
+                  idx === arr.length - 1
+                    ? Number(tightDur.toFixed(3))
+                    : Number((t.endSec * scale).toFixed(3)),
+              }));
+            }
+          } catch {
+            // keep original untightened wav if pre-pass fails
+          }
+        }
+
+        const effectiveAudioDur =
+          continuousSceneTimings[continuousSceneTimings.length - 1]?.endSec ||
+          continuous.totalAudioSec;
         params.onProgress?.(
           15,
-          `Voiceover synced (${continuous.voiceUsed} · ${continuous.totalAudioSec.toFixed(1)}s) -> building kinetic captions...`
+          `Voiceover synced (${continuous.voiceUsed} · ${effectiveAudioDur.toFixed(1)}s) -> building kinetic captions...`
         );
       } else {
         for (let i = 0; i < rawScenes.length; i += 1) {
@@ -1063,6 +1186,7 @@ export async function renderReelMp4WithFfmpeg(
                 narratorPitch: params.narratorPitch,
                 voiceSampleDataUrl: params.voiceSampleDataUrl,
                 audioMood: params.audioMood,
+                skipLocalClone: true,
               }
             );
             if (audioDataUrl && audioDataUrl.includes(",")) {
@@ -1078,7 +1202,7 @@ export async function renderReelMp4WithFfmpeg(
       }
     }
 
-    const xfadeDur = rawScenes.length > 1 ? 0.45 : 0;
+    const xfadeDur = rawScenes.length > 1 ? 0.5 : 0;
     const accentChoices = ["#fbbf24", "#38bdf8", "#34d399", "#fb7185"];
     const chosenAccent =
       params.accentColor ||
@@ -1116,6 +1240,7 @@ export async function renderReelMp4WithFfmpeg(
       prepared.push({
         index: i,
         imagePath: downloadedImages[i] || firstValidImg,
+        videoClipPath: downloadedVideoClips[i],
         caption: resolvedSceneTexts[i].captionText,
         highlightWord: sc.highlightWord || "",
         voiceoverLine: resolvedSceneTexts[i].voiceText,
@@ -1179,9 +1304,13 @@ export async function renderReelMp4WithFfmpeg(
 
     const args: string[] = ["-y"];
 
-    // Inputs 0 .. N-1 : Scene image clips
+    // Inputs 0 .. N-1 : Scene image OR real AI-generated HF video clip (looped smoothly to match scene duration)
     for (const sc of prepared) {
-      args.push("-loop", "1", "-t", sc.clipDurSec.toFixed(3), "-i", sc.imagePath);
+      if (sc.videoClipPath) {
+        args.push("-stream_loop", "-1", "-t", sc.clipDurSec.toFixed(3), "-i", sc.videoClipPath);
+      } else {
+        args.push("-loop", "1", "-t", sc.clipDurSec.toFixed(3), "-i", sc.imagePath);
+      }
     }
 
     // Input N : Persistent bottom contrast scrim
@@ -1226,18 +1355,27 @@ export async function renderReelMp4WithFfmpeg(
 
     const filterParts: string[] = [];
 
-    // 2A. Animate each scene with randomly shuffled eased camera motions
+    // 2A. Animate each scene: real HF AI video clip (when available) OR rich smooth S-curve Ken Burns motion
     const fps = 30;
     const shuffledMotions = shuffleArray([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     for (const sc of prepared) {
-      const frames = Math.max(30, Math.round(sc.clipDurSec * fps));
-      const zp = getZoompanExpression(
-        shuffledMotions[sc.index % shuffledMotions.length],
-        frames
-      );
-      filterParts.push(
-        `[${sc.index}:v]scale=1440:2560:flags=lanczos:force_original_aspect_ratio=increase,crop=1440:2560,setsar=1,zoompan=${zp}:d=${frames}:s=720x1280:fps=${fps},unsharp=5:5:0.75:5:5:0.0,setpts=PTS-STARTPTS,format=yuv420p[sv_${sc.index}]`
-      );
+      if (sc.videoClipPath) {
+        filterParts.push(
+          `[${sc.index}:v]scale=720:1280:flags=lanczos:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps=${fps},unsharp=5:5:0.85:5:5:0.0,setpts=PTS-STARTPTS,format=yuv420p[sv_${sc.index}]`
+        );
+      } else {
+        const frames = Math.max(30, Math.round(sc.clipDurSec * fps));
+        const motionIdx =
+          sc.index === 0
+            ? 0 // Opening hook always opens with a strong dramatic push-in
+            : sc.index === prepared.length - 1
+              ? 9 // Final CTA settles cleanly
+              : shuffledMotions[sc.index % shuffledMotions.length];
+        const zp = getZoompanExpression(motionIdx, frames);
+        filterParts.push(
+          `[${sc.index}:v]scale=1440:2560:flags=lanczos:force_original_aspect_ratio=increase,crop=1440:2560,setsar=1,zoompan=${zp}:d=${frames}:s=720x1280:fps=${fps},unsharp=5:5:0.8:5:5:0.0,setpts=PTS-STARTPTS,format=yuv420p[sv_${sc.index}]`
+        );
+      }
     }
 
     // 2B. Chain scenes via diverse transitions
@@ -1275,28 +1413,29 @@ export async function renderReelMp4WithFfmpeg(
       }
     }
 
-    // 2B-2. Film color grade + subtle cut optical bloom + vignette + sleek top Reels progress bar
+    // 2B-2. Rich film color grade + subtle cut optical bloom + breathing pulse + dynamic top Reels progress bar
     const bloomExpr =
       cutOffsets.length > 0
         ? cutOffsets
           .map(
-            (c) => `0.055*exp(-pow((t-${(c + xfadeDur * 0.45).toFixed(3)})/0.11,2))`
+            (c) => `0.075*exp(-pow((t-${(c + xfadeDur * 0.42).toFixed(3)})/0.12,2))`
           )
           .join("+")
         : "0";
+    const pulseExpr = `0.008*sin(2*PI*0.35*t)`;
     const colorGrades = [
-      { contrast: 1.07, saturation: 1.16, baseBright: 0.008, cb: "colorbalance=rs=0.03:gs=0.01:bs=-0.02," },
-      { contrast: 1.08, saturation: 1.12, baseBright: -0.004, cb: "colorbalance=rs=-0.01:gs=0.01:bs=0.03," },
-      { contrast: 1.06, saturation: 1.18, baseBright: 0.01, cb: "" },
-      { contrast: 1.08, saturation: 1.18, baseBright: 0.004, cb: "colorbalance=rs=0.035:bs=-0.025," },
+      { contrast: 1.09, saturation: 1.22, baseBright: 0.008, cb: "colorbalance=rs=0.035:gs=0.01:bs=-0.02," },
+      { contrast: 1.1, saturation: 1.19, baseBright: -0.003, cb: "colorbalance=rs=-0.01:gs=0.012:bs=0.035," },
+      { contrast: 1.08, saturation: 1.24, baseBright: 0.01, cb: "" },
+      { contrast: 1.1, saturation: 1.22, baseBright: 0.005, cb: "colorbalance=rs=0.04:bs=-0.025," },
     ];
     const g = colorGrades[Math.floor(Math.random() * colorGrades.length)];
     const hexColorForDrawbox = chosenAccent.replace("#", "0x");
     const topAccentRule = hasTopHook
-      ? `,drawbox=x=(iw-320)/2:y=42:w=320:h=5:color=${hexColorForDrawbox}@0.96:t=fill:enable='between(t,0.03,${Math.max(0.6, topHookEndSec - 0.18).toFixed(2)})'`
+      ? `,drawbox=x=(iw-360)/2:y=40:w=360:h=6:color=${hexColorForDrawbox}@0.96:t=fill:enable='between(t,0.03,${Math.max(0.6, topHookEndSec - 0.16).toFixed(2)})'`
       : "";
     filterParts.push(
-      `[${prevVideoLabel}]${g.cb}eq=contrast=${g.contrast}:saturation=${g.saturation}:brightness='${g.baseBright}+${bloomExpr}':eval=frame,vignette=angle=PI/5:mode=forward,drawbox=x=0:y=0:w=iw:h=5:color=0xffffff@0.18:t=fill,drawbox=x=0:y=0:w='max(4,iw*min(1,t/${totalDurationSec.toFixed(3)}))':h=5:color=${hexColorForDrawbox}@0.92:t=fill${topAccentRule}[graded_v]`
+      `[${prevVideoLabel}]${g.cb}eq=contrast=${g.contrast}:saturation=${g.saturation}:brightness='${g.baseBright}+${pulseExpr}+${bloomExpr}':eval=frame,vignette=angle=PI/4.6:mode=forward,drawbox=x=0:y=0:w=iw:h=6:color=0xffffff@0.22:t=fill,drawbox=x=0:y=0:w='max(6,iw*min(1,t/${totalDurationSec.toFixed(3)}))':h=6:color=${hexColorForDrawbox}@0.96:t=fill${topAccentRule}[graded_v]`
     );
     prevVideoLabel = "graded_v";
 
@@ -1322,10 +1461,16 @@ export async function renderReelMp4WithFfmpeg(
       continuousVoiceInputIdx !== null ||
       voiceInputIndices.length > 0;
 
-    // Build music bed (real CC0 mp3 in backend/assets/audio/ if present, else warm chord pad)
+    // Build smooth, dynamic, engaging background music bed (real mood MP3 when present, lush chord pad fallback)
+    // NO transition whoosh SFX (pink noise "sui sui") — clean uninterrupted cinematic audio bed only.
+    const fadeOutStart = Math.max(0.5, totalDurationSec - 1.1).toFixed(3);
     if (musicInputIdx !== null) {
+      const musicVol = hasVoice ? "0.24" : "0.40";
+      const musicFilter = hasVoice
+        ? `highpass=f=45,lowpass=f=4600,equalizer=f=2200:width_type=o:width=1.4:g=-3.0,tremolo=f=0.22:d=0.14`
+        : `highpass=f=40,lowpass=f=12000,tremolo=f=0.18:d=0.12`;
       filterParts.push(
-        `[${musicInputIdx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${hasVoice ? "0.20" : "0.35"},afade=t=in:st=0:d=0.5,afade=t=out:st=${Math.max(0.5, totalDurationSec - 0.8).toFixed(3)}:d=0.8[music_bed]`
+        `[${musicInputIdx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,${musicFilter},volume=${musicVol},afade=t=in:st=0:d=0.65,afade=t=out:st=${fadeOutStart}:d=1.1[music_bed]`
       );
     } else {
       const moodLow = (params.audioMood || "").toLowerCase();
@@ -1333,41 +1478,34 @@ export async function renderReelMp4WithFfmpeg(
         ? 130.81
         : moodLow.includes("upbeat")
           ? 146.83
-          : 110;
-      const padVol = hasVoice ? "0.011" : "0.026";
+          : moodLow.includes("calm")
+            ? 98.0
+            : 110.0;
+      const thirdHz = (rootHz * 1.1892).toFixed(2);
+      const fifthHz = (rootHz * 1.4983).toFixed(2);
+      const seventhHz = (rootHz * 1.7818).toFixed(2);
+      const padVol = hasVoice ? "0.022" : "0.042";
       filterParts.push(
-        `aevalsrc='${padVol}*(1+0.12*sin(2*PI*0.22*t))*(0.52*sin(2*PI*${rootHz}*t)+0.32*sin(2*PI*${(rootHz * 1.498).toFixed(2)}*t)+0.18*sin(2*PI*${(rootHz * 1.995).toFixed(2)}*t))':s=44100:d=${totalDurationSec.toFixed(3)},aformat=sample_fmts=fltp:channel_layouts=stereo,lowpass=f=320,afade=t=in:st=0:d=0.6,afade=t=out:st=${Math.max(0.5, totalDurationSec - 0.9).toFixed(3)}:d=0.9[music_bed]`
+        `aevalsrc='${padVol}*(0.82+0.18*sin(2*PI*0.18*t))*(0.42*sin(2*PI*${rootHz}*t)+0.24*sin(2*PI*${thirdHz}*t)+0.22*sin(2*PI*${fifthHz}*t)+0.12*sin(2*PI*${seventhHz}*t)*(0.6+0.4*sin(2*PI*0.11*t)))':s=44100:d=${totalDurationSec.toFixed(3)},aformat=sample_fmts=fltp:channel_layouts=stereo,lowpass=f=680,afade=t=in:st=0:d=0.8,afade=t=out:st=${fadeOutStart}:d=1.1[music_bed]`
       );
     }
 
-    // Build optional subtle cinematic whoosh SFX at scene transitions
-    const sfxLabels: string[] = [];
-    if (cutOffsets.length > 0) {
-      cutOffsets.slice(0, 8).forEach((cutSec, k) => {
-        const delayMs = Math.max(0, Math.round((cutSec - 0.12) * 1000));
-        const sfxLabel = `sfx_${k}`;
-        filterParts.push(
-          `anoisesrc=d=0.34:c=pink:r=44100:a=0.14,aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=220,lowpass=f=1450,afade=t=in:st=0:d=0.14,afade=t=out:st=0.14:d=0.20,volume=0.075,adelay=${delayMs}|${delayMs}[${sfxLabel}]`
-        );
-        sfxLabels.push(`[${sfxLabel}]`);
-      });
-    }
-
     if (hasVoice) {
-      // Studio Podcast Broadcast Chain: warm chest resonance (145Hz), de-nasal/de-box cuts (360Hz, 1150Hz),
-      // natural presence (2650Hz), de-ess & HF metallic shimmer control (5.8kHz cut + 10.8kHz smooth LP),
-      // tiny 12ms acoustic room reflection so voice sounds human-recorded, plus punchy broadcast compression
+      // Bold Confident Broadcast Chain (stronger chest punch & clarity, NO echo, NO breath chopping):
       const studioVocalEq =
-        "aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=75,equalizer=f=145:width_type=o:width=1.2:g=3.2,equalizer=f=360:width_type=o:width=1.1:g=-2.4,equalizer=f=1150:width_type=o:width=1.0:g=-1.6,equalizer=f=2650:width_type=o:width=1.2:g=1.4,equalizer=f=5800:width_type=o:width=1.0:g=-2.8,lowpass=f=10800,aecho=0.85:0.9:12:0.10,acompressor=threshold=-17dB:ratio=3.0:attack=6:release=85:makeup=3.2";
-      const trimAndVocalEq = `silenceremove=start_periods=1:start_silence=0.01:start_threshold=-42dB:stop_periods=-1:stop_silence=0.05:stop_threshold=-42dB,${studioVocalEq}`;
+        resolvedVoiceUsed === "local-voice-clone"
+          ? "aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=65,equalizer=f=125:width_type=o:width=1.25:g=3.4,equalizer=f=320:width_type=o:width=1.1:g=-2.4,equalizer=f=2900:width_type=o:width=1.15:g=2.2,equalizer=f=6500:width_type=o:width=1.1:g=-1.8,lowpass=f=14500,acompressor=threshold=-19dB:ratio=2.8:attack=8:release=115:makeup=3.2"
+          : "aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,highpass=f=65,equalizer=f=120:width_type=o:width=1.3:g=2.8,equalizer=f=320:width_type=o:width=1.1:g=-2.0,equalizer=f=2900:width_type=o:width=1.2:g=1.8,equalizer=f=6500:width_type=o:width=1.1:g=-2.0,lowpass=f=14000,acompressor=threshold=-18dB:ratio=2.4:attack=12:release=140:makeup=2.5";
+      // Only trim dead air BEFORE speech starts — preserve natural human mid-sentence breaths & flow
+      const trimLeadAndVocalEq = `silenceremove=start_periods=1:start_silence=0.08:start_threshold=-48dB,${studioVocalEq}`;
 
       if (customVoiceInputIdx !== null) {
         filterParts.push(
-          `[${customVoiceInputIdx}:a]${trimAndVocalEq},afade=t=in:st=0:d=0.03,adelay=40|40[voice_bus]`
+          `[${customVoiceInputIdx}:a]${trimLeadAndVocalEq},afade=t=in:st=0:d=0.04,adelay=40|40[voice_bus]`
         );
       } else if (continuousVoiceInputIdx !== null) {
         filterParts.push(
-          `[${continuousVoiceInputIdx}:a]${studioVocalEq},afade=t=in:st=0:d=0.03,adelay=30|30[voice_bus]`
+          `[${continuousVoiceInputIdx}:a]${studioVocalEq},afade=t=in:st=0:d=0.04,adelay=30|30[voice_bus]`
         );
       } else {
         const vaLabels: string[] = [];
@@ -1375,7 +1513,7 @@ export async function renderReelMp4WithFfmpeg(
           const delayMs = Math.max(0, Math.round((sc.startSec + 0.02) * 1000));
           const label = `va_${k}`;
           filterParts.push(
-            `[${inputIdx}:a]${trimAndVocalEq},afade=t=in:st=0:d=0.02,adelay=${delayMs}|${delayMs}[${label}]`
+            `[${inputIdx}:a]${trimLeadAndVocalEq},afade=t=in:st=0:d=0.03,adelay=${delayMs}|${delayMs}[${label}]`
           );
           vaLabels.push(`[${label}]`);
         });
@@ -1389,19 +1527,13 @@ export async function renderReelMp4WithFfmpeg(
         }
       }
 
-      // Split voice bus to sidechain-duck the music bed cleanly without sluggish pumping
+      // Split voice bus to sidechain-duck the music bed smoothly so music rises softly in pauses
       filterParts.push(`[voice_bus]asplit=2[voice_main][voice_sc]`);
       filterParts.push(
-        `[music_bed][voice_sc]sidechaincompress=threshold=0.022:ratio=5.0:attack=12:release=170[ducked_music]`
+        `[music_bed][voice_sc]sidechaincompress=threshold=0.025:ratio=3.8:attack=25:release=320[ducked_music]`
       );
-      const finalInputs = ["[voice_main]", "[ducked_music]", ...sfxLabels];
       filterParts.push(
-        `${finalInputs.join("")}amix=inputs=${finalInputs.length}:duration=longest:normalize=0,alimiter=limit=0.95[final_a]`
-      );
-    } else if (sfxLabels.length > 0) {
-      const finalInputs = ["[music_bed]", ...sfxLabels];
-      filterParts.push(
-        `${finalInputs.join("")}amix=inputs=${finalInputs.length}:duration=longest:normalize=0,alimiter=limit=0.95[final_a]`
+        `[voice_main][ducked_music]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[final_a]`
       );
     } else {
       filterParts.push(`[music_bed]alimiter=limit=0.95[final_a]`);
@@ -1463,6 +1595,13 @@ export async function renderReelMp4WithFfmpeg(
       sceneCount: prepared.length,
       voiceoverCount,
       sizeBytes: mp4Buffer.byteLength,
+      updatedScenes: workingScenes,
+      ...(typeof aiClipSceneIndex === "number" ? { aiClipSceneIndex } : {}),
+      ...(aiClipUrl ? { aiClipUrl } : {}),
+      ...(aiClipProvider ? { aiClipProvider } : {}),
+      ...(aiClipNote ? { aiClipNote } : {}),
+      ...(resolvedVoiceUsed ? { voiceUsed: resolvedVoiceUsed } : {}),
+      ...(resolvedVoiceWarning ? { voiceWarning: resolvedVoiceWarning } : {}),
     };
   } finally {
     await fs.rm(workDir, { recursive: true, force: true }).catch(() => { });

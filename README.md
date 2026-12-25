@@ -23,7 +23,6 @@ Post-Automate/
 │   ├── tsconfig.json
 │   ├── Dockerfile                # Node 22 + FFmpeg + Noto / Noto Devanagari fonts
 │   ├── .dockerignore
-│   ├── .env.example
 │   ├── public/generated/         # Rendered JPG scenes & H.264 9:16 MP4 Reels served at /generated/*
 │   └── src/
 │       ├── server.ts             # Express entry point, CORS, static /generated, scheduler boot
@@ -44,7 +43,6 @@ Post-Automate/
     ├── vercel.json               # Vercel deployment config (Root Directory: frontend)
     ├── Dockerfile                # Standalone Next.js Docker build
     ├── .dockerignore
-    ├── .env.example
     ├── public/.gitkeep
     └── src/
         ├── lib/apiClient.ts      # Centralized apiUrl(), mediaUrl(), apiFetch() client
@@ -60,19 +58,16 @@ Post-Automate/
 ### 1. Configure Environment Variables
 
 **Backend (`backend/.env`):**
-```bash
-cp backend/.env.example backend/.env
-```
-Fill in:
+Create `backend/.env` with only the required server keys:
 - `PORT=4000`
+- `NODE_ENV=development`
 - `CORS_ORIGIN=http://localhost:3000`
-- `MONGODB_URI`, `GEMINI_API_KEY`, `CLOUDFLARE_IMAGE_API_URL`, `CLOUDFLARE_IMAGE_API_KEY`, `FACEBOOK_PAGE_ID`, `FACEBOOK_PAGE_ACCESS_TOKEN`, `CRON_SECRET`
+- `AUTH_SECRET`, `MONGODB_URI`, `GEMINI_API_KEY`, `CLOUDFLARE_IMAGE_API_URL`, `CLOUDFLARE_IMAGE_API_KEY`, `CRON_SECRET`, `IMAGE_STORAGE_PROVIDER=local`
+
+*(Facebook, Instagram & YouTube credentials are managed per account collection in MongoDB under **Accounts → Edit** — not in `.env`.)*
 
 **Frontend (`frontend/.env.local`):**
-```bash
-cp frontend/.env.example frontend/.env.local
-```
-Set:
+Create `frontend/.env.local` with:
 - `NEXT_PUBLIC_API_URL=http://localhost:4000`
 - `BACKEND_URL=http://localhost:4000`
 
@@ -94,7 +89,7 @@ npm run dev
 1. Push repository to GitHub (`.gitignore` excludes all `.env*`, `node_modules`, `.next`, `dist`, and `backend/public/generated/*`).
 2. Create a Web Service / Blueprint on Render with **Root Directory** set to `backend` (automatically configured in root [render.yaml](render.yaml)).
 3. **Build Command:** `npm ci && npm run build` | **Start Command:** `npm start` (or choose **Docker** runtime using `backend/Dockerfile`).
-4. Add environment variables from `backend/.env.example`, setting `CORS_ORIGIN` to your Vercel URL (e.g. `https://your-app.vercel.app`).
+4. Add the required backend environment variables (`AUTH_SECRET`, `CORS_ORIGIN`, `MONGODB_URI`, `GEMINI_API_KEY`, `CLOUDFLARE_IMAGE_API_URL`, `CLOUDFLARE_IMAGE_API_KEY`, `CRON_SECRET`), setting `CORS_ORIGIN` to your Vercel URL (e.g. `https://your-app.vercel.app`). Social credentials (Facebook, Instagram, YouTube) are configured per collection inside the app UI.
 5. **Media Persistence:** Mount a persistent disk at `/app/public/generated` OR set `IMAGE_STORAGE_PROVIDER=cloudinary` so generated visuals and MP4 Reels survive container restarts.
 
 #### Frontend on Vercel

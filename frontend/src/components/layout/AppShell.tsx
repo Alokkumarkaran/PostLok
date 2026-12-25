@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageCircleReply,
   Mic2,
   Moon,
   Pin,
@@ -79,6 +80,14 @@ const NAV_ITEMS: readonly NavItem[] = [
     mobileLabel: "Automate",
     subtitle: "Fetch, Rewrite & Post",
     icon: Bot,
+    group: "grow",
+  },
+  {
+    href: "/comments",
+    label: "Comments",
+    mobileLabel: "Inbox",
+    subtitle: "AI Replies & Rules",
+    icon: MessageCircleReply,
     group: "grow",
   },
   {

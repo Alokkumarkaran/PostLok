@@ -74,7 +74,9 @@ export function isYouTubeConfigured(creds?: YouTubeCredentials): {
   };
 }
 
-async function getYouTubeAccessToken(creds?: YouTubeCredentials): Promise<string> {
+export async function getYouTubeAccessToken(
+  creds?: YouTubeCredentials
+): Promise<string> {
   const clientId = creds
     ? creds.clientId?.trim()
     : process.env.YOUTUBE_CLIENT_ID?.trim();

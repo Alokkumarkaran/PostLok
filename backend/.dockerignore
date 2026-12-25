@@ -1,4 +1,11 @@
 node_modules
+.venv
+**/.venv
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+voice-clone-server
 dist
 build
 coverage

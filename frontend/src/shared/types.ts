@@ -21,6 +21,8 @@ export interface VideoSceneDTO {
   highlightWord?: string;
   voiceoverLine?: string;
   imageUrl?: string;
+  videoClipUrl?: string;
+  videoClipProvider?: string;
   audioDataUrl?: string;
   durationSec?: number;
 }

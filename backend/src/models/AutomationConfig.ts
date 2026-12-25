@@ -17,12 +17,21 @@ export type LiveAutomationStage =
   | "failed";
 
 export type AutomationScheduleMode = "interval" | "daily_times";
+export type AutomationContentSourceMode = "watchlist" | "local_trends" | "hybrid";
 
 export interface IAutomationConfig extends Document {
   key: string;
   collectionId?: Types.ObjectId | null;
   isEnabled: boolean;
   scheduleMode: AutomationScheduleMode;
+  contentSourceMode: AutomationContentSourceMode;
+  trendArea: string;
+  trendLang: "en" | "hi";
+  trendWindow: "1h" | "1d" | "7d";
+  trendTopic: string;
+  trendSubreddit: string;
+  trendMinScore: number;
+  trendFallbackToWatchlist: boolean;
   intervalMinutes: number;
   dailyTimes: string[];
   timezone: string;
@@ -60,6 +69,18 @@ const AutomationConfigSchema = new Schema<IAutomationConfig>(
       enum: ["interval", "daily_times"],
       default: "interval",
     },
+    contentSourceMode: {
+      type: String,
+      enum: ["watchlist", "local_trends", "hybrid"],
+      default: "watchlist",
+    },
+    trendArea: { type: String, default: "India", trim: true },
+    trendLang: { type: String, enum: ["en", "hi"], default: "hi" },
+    trendWindow: { type: String, enum: ["1h", "1d", "7d"], default: "1d" },
+    trendTopic: { type: String, default: "", trim: true },
+    trendSubreddit: { type: String, default: "", trim: true },
+    trendMinScore: { type: Number, default: 60, min: 0, max: 100 },
+    trendFallbackToWatchlist: { type: Boolean, default: true },
     intervalMinutes: { type: Number, default: 0, min: 0, max: 10080 },
     dailyTimes: { type: [String], default: [] },
     timezone: { type: String, default: "Asia/Kolkata", trim: true },

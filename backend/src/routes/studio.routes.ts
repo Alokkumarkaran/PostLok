@@ -56,13 +56,25 @@ async function resolveVoiceAudioOptions(
   try {
     await connectToDatabase();
     const scope = collectionId ? { collectionId } : {};
-    const voice = brandVoiceId
+    const fields =
+      "narratorVoice narratorPitch voiceSampleDataUrl captionStyle captionAccentColor";
+    let voice = brandVoiceId
       ? await BrandVoice.findOne({ _id: brandVoiceId, ...scope })
-          .select("narratorVoice narratorPitch voiceSampleDataUrl captionStyle captionAccentColor")
+          .select(fields)
           .lean()
-      : await BrandVoice.findOne({ ...scope, isDefault: true })
-          .select("narratorVoice narratorPitch voiceSampleDataUrl captionStyle captionAccentColor")
-          .lean();
+      : null;
+    if (!voice) {
+      voice = await BrandVoice.findOne({ ...scope, isDefault: true })
+        .select(fields)
+        .lean();
+    }
+    if (!voice) {
+      // Fallback to most recently updated voice in this collection so uploaded samples aren't missed
+      voice = await BrandVoice.findOne(scope)
+        .sort({ updatedAt: -1 })
+        .select(fields)
+        .lean();
+    }
     if (!voice) return {};
     return {
       narratorVoice: voice.narratorVoice || "auto",
@@ -75,6 +87,19 @@ async function resolveVoiceAudioOptions(
     return {};
   }
 }
+
+studioRouter.get(
+  "/voice-status",
+  asyncHandler(async (req: ScopedRequest, res) => {
+    const localTtsConfigured = Boolean(process.env.LOCAL_TTS_URL?.trim());
+    const voiceOpts = await resolveVoiceAudioOptions(req.collectionId);
+    return res.json({
+      localTtsConfigured,
+      hasSavedVoiceSample: Boolean(voiceOpts.voiceSampleDataUrl),
+      narratorVoice: voiceOpts.narratorVoice || "auto",
+    });
+  })
+);
 
 studioRouter.get("/generate", (req, res) => {
   const jobId = typeof req.query.jobId === "string" ? req.query.jobId : "";
@@ -236,10 +261,9 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
           };
         }
       } else {
-        const defaultVoice = await BrandVoice.findOne({
-          ...scope,
-          isDefault: true,
-        }).lean();
+        const defaultVoice =
+          (await BrandVoice.findOne({ ...scope, isDefault: true }).lean()) ||
+          (await BrandVoice.findOne(scope).sort({ updatedAt: -1 }).lean());
         if (defaultVoice) {
           resolvedVoiceId = String(defaultVoice._id);
           narratorVoice = defaultVoice.narratorVoice;
@@ -271,6 +295,7 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
       ])
     ).slice(0, 8);
 
+    let stage2Tick = 26;
     const generated = await generateHumanPost({
       collectionId,
       mode: body.mode === "url" ? "repurpose" : body.mode || "idea",
@@ -285,6 +310,10 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
       imageStyle,
       aspectRatio,
       recommendedAngle: extractedSource?.analysis?.recommendedAngle,
+      onStatus: (statusMsg) => {
+        stage2Tick = Math.min(44, stage2Tick + 3);
+        pushProgress(1, stage2Tick, `Stage 2/5: ${statusMsg}`);
+      },
     });
 
     let imageUrl = "";
@@ -384,6 +413,12 @@ studioRouter.post("/generate", async (req: ScopedRequest, res) => {
         });
         videoUrl = mp4Result.videoUrl;
         videoDurationSec = mp4Result.durationSec;
+        if (mp4Result.updatedScenes && mp4Result.updatedScenes.length > 0) {
+          resolvedVideoScenes = mp4Result.updatedScenes;
+        }
+        if (mp4Result.voiceWarning) {
+          videoWarning = mp4Result.voiceWarning;
+        }
       } catch (vidErr) {
         videoWarning =
           vidErr instanceof Error
@@ -733,7 +768,26 @@ studioRouter.post(
       });
     }
 
-    const voiceOpts = await resolveVoiceAudioOptions(req.collectionId);
+    const scope = req.collectionId ? { collectionId: req.collectionId } : {};
+    let resolvedBrandVoiceId: string | null = null;
+    if (
+      body.postId &&
+      !body.postId.startsWith("temp-") &&
+      isMongoConfigured()
+    ) {
+      await connectToDatabase();
+      const postDoc = await GeneratedPost.findOne({ _id: body.postId, ...scope })
+        .select("brandVoiceId")
+        .lean();
+      if (postDoc?.brandVoiceId) {
+        resolvedBrandVoiceId = String(postDoc.brandVoiceId);
+      }
+    }
+
+    const voiceOpts = await resolveVoiceAudioOptions(
+      req.collectionId,
+      resolvedBrandVoiceId
+    );
     const result = await renderReelMp4WithFfmpeg({
       postId: body.postId,
       scenes,
@@ -756,13 +810,12 @@ studioRouter.post(
       isMongoConfigured()
     ) {
       await connectToDatabase();
-      const scope = req.collectionId ? { collectionId: req.collectionId } : {};
       await GeneratedPost.findOneAndUpdate(
         { _id: body.postId, ...scope },
         {
           videoUrl: result.videoUrl,
           videoDurationSec: result.durationSec,
-          videoScenes: scenes,
+          videoScenes: result.updatedScenes || scenes,
           ...(body.videoPrompt ? { videoPrompt: body.videoPrompt } : {}),
           ...(body.motionStyle ? { videoMotionStyle: body.motionStyle } : {}),
           ...(body.accentColor ? { videoAccentColor: body.accentColor } : {}),
@@ -780,6 +833,7 @@ studioRouter.post(
   asyncHandler(async (req: ScopedRequest, res) => {
     const body = (req.body || {}) as {
       postId?: string;
+      brandVoiceId?: string;
       hookLine: string;
       postBody?: string;
       engagementCta?: string;
@@ -790,6 +844,7 @@ studioRouter.post(
       preferredMotionStyle?: VideoMotionStyle;
       existingScenes?: VideoSceneDTO[];
       regeneratePlan?: boolean;
+      customVoiceoverDataUrl?: string;
     };
 
     if (!body.hookLine?.trim() && !body.imagePrompt?.trim()) {
@@ -842,8 +897,29 @@ studioRouter.post(
 
     let videoUrl = "";
     let videoDurationSec = resolvedPlan.videoDurationSec || 15;
+    let voiceUsed: string | undefined;
+    let voiceWarning: string | undefined;
     if (leadImageUrl) {
-      const voiceOpts = await resolveVoiceAudioOptions(req.collectionId);
+      const scope = req.collectionId ? { collectionId: req.collectionId } : {};
+      let resolvedBrandVoiceId: string | null = body.brandVoiceId || null;
+      if (
+        !resolvedBrandVoiceId &&
+        body.postId &&
+        !body.postId.startsWith("temp-") &&
+        isMongoConfigured()
+      ) {
+        await connectToDatabase();
+        const postDoc = await GeneratedPost.findOne({ _id: body.postId, ...scope })
+          .select("brandVoiceId")
+          .lean();
+        if (postDoc?.brandVoiceId) {
+          resolvedBrandVoiceId = String(postDoc.brandVoiceId);
+        }
+      }
+      const voiceOpts = await resolveVoiceAudioOptions(
+        req.collectionId,
+        resolvedBrandVoiceId
+      );
       const mp4 = await renderReelMp4WithFfmpeg({
         postId: body.postId,
         scenes: resolvedPlan.videoScenes,
@@ -851,13 +927,21 @@ studioRouter.post(
         language: body.language || "English",
         hookOverlay: resolvedPlan.videoHookOverlay,
         motionStyle: resolvedPlan.videoMotionStyle,
-        accentColor: resolvedPlan.videoAccentColor,
+        captionStyle: voiceOpts.captionStyle,
+        accentColor: voiceOpts.captionAccentColor || resolvedPlan.videoAccentColor,
         narratorVoice: voiceOpts.narratorVoice,
         narratorPitch: voiceOpts.narratorPitch,
+        voiceSampleDataUrl: voiceOpts.voiceSampleDataUrl,
         audioMood: resolvedPlan.audioMood,
+        customVoiceoverDataUrl: body.customVoiceoverDataUrl,
       });
       videoUrl = mp4.videoUrl;
       videoDurationSec = mp4.durationSec;
+      voiceUsed = mp4.voiceUsed;
+      voiceWarning = mp4.voiceWarning;
+      if (mp4.updatedScenes && mp4.updatedScenes.length > 0) {
+        resolvedPlan.videoScenes = mp4.updatedScenes;
+      }
     }
 
     if (
@@ -898,6 +982,8 @@ studioRouter.post(
       videoPlan: { ...resolvedPlan, videoDurationSec },
       imageUrl: leadImageUrl,
       videoUrl,
+      voiceUsed,
+      voiceWarning,
       modelUsed: storyboard.modelUsed,
       warnings: storyboard.warnings,
     });

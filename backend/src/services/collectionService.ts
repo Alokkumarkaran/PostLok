@@ -201,17 +201,11 @@ export function buildCredentialsFromCollection(
     col.facebook?.pageAccessToken,
     CREDENTIAL_AADS.fbToken
   );
-  const envFbPageId = allowEnv ? process.env.FACEBOOK_PAGE_ID?.trim() || "" : "";
-  const envFbToken = allowEnv ? process.env.FACEBOOK_PAGE_ACCESS_TOKEN?.trim() || "" : "";
 
-  const fbPageId = ownFbPageId || envFbPageId;
-  const fbToken = ownFbToken || envFbToken;
+  const fbPageId = ownFbPageId;
+  const fbToken = ownFbToken;
   const fbSource: "collection" | "env" | "none" =
-    ownFbPageId && ownFbToken
-      ? "collection"
-      : fbPageId && fbToken
-        ? "env"
-        : "none";
+    ownFbPageId && ownFbToken ? "collection" : "none";
 
   const ownIgId = decryptSecret(
     col.instagram?.accountId,
@@ -221,11 +215,9 @@ export function buildCredentialsFromCollection(
     col.instagram?.accessToken,
     CREDENTIAL_AADS.igToken
   );
-  const envIgId = allowEnv ? process.env.INSTAGRAM_ACCOUNT_ID?.trim() || "" : "";
-  const envIgToken = allowEnv ? process.env.INSTAGRAM_ACCESS_TOKEN?.trim() || "" : "";
 
-  const igId = ownIgId || envIgId;
-  const igToken = ownIgToken || envIgToken;
+  const igId = ownIgId;
+  const igToken = ownIgToken;
   const igConfigured = isInstagramConfigured({
     accountId: igId,
     accessToken: igToken,
@@ -236,13 +228,9 @@ export function buildCredentialsFromCollection(
   const igSource: "collection" | "env" | "linked" | "none" =
     ownIgId && (ownIgToken || ownFbToken)
       ? "collection"
-      : igId && (igToken || fbToken)
-        ? envIgId
-          ? "env"
-          : "collection"
-        : igConfigured.viaLinkedFacebookPage
-          ? "linked"
-          : "none";
+      : igConfigured.viaLinkedFacebookPage
+        ? "linked"
+        : "none";
 
   const ownYtClientId = decryptSecret(
     col.youtube?.clientId,
@@ -256,27 +244,19 @@ export function buildCredentialsFromCollection(
     col.youtube?.refreshToken,
     CREDENTIAL_AADS.ytRefreshToken
   );
-  const envYtClientId = allowEnv ? process.env.YOUTUBE_CLIENT_ID?.trim() || "" : "";
-  const envYtClientSecret = allowEnv ? process.env.YOUTUBE_CLIENT_SECRET?.trim() || "" : "";
-  const envYtRefreshToken = allowEnv ? process.env.YOUTUBE_REFRESH_TOKEN?.trim() || "" : "";
 
-  const ytClientId = ownYtClientId || envYtClientId;
-  const ytClientSecret = ownYtClientSecret || envYtClientSecret;
-  const ytRefreshToken = ownYtRefreshToken || envYtRefreshToken;
+  const ytClientId = ownYtClientId;
+  const ytClientSecret = ownYtClientSecret;
+  const ytRefreshToken = ownYtRefreshToken;
   const ytPrivacy = col.youtube?.privacyStatus
     ? getYouTubePrivacyStatus(col.youtube.privacyStatus)
-    : getYouTubePrivacyStatus();
-  const ytCategory =
-    col.youtube?.categoryId?.trim() ||
-    (allowEnv ? process.env.YOUTUBE_CATEGORY_ID?.trim() : "") ||
-    "22";
+    : "public";
+  const ytCategory = col.youtube?.categoryId?.trim() || "22";
 
   const ytSource: "collection" | "env" | "none" =
     ownYtClientId && ownYtClientSecret && ownYtRefreshToken
       ? "collection"
-      : ytClientId && ytClientSecret && ytRefreshToken
-        ? "env"
-        : "none";
+      : "none";
 
   const facebookCreds: FacebookCredentials = {
     pageId: fbPageId,
